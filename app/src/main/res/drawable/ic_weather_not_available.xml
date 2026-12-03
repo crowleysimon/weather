@@ -1,0 +1,14 @@
+<!-- Meteocons flat "not-available" by Bas Milius, MIT license. https://github.com/basmilius/meteocons (static v3.0.0-next.10) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+  <group>
+    <clip-path android:pathData="M0,0L128,0L128,128L0,128Z"/>
+    <group>
+      <clip-path android:pathData="M0,0L128,0L128,128L0,128Z"/>
+      <path android:pathData="M46.853 66.166V52.504h6.072V76h-6.17l-8.152-13.596V76h-6.105V52.504h6.105zM61.94 76h-5.94l9.768-23.496h5.94zm34.951 0h-6.5l-1.32-4.026h-7.92L79.83 76H73.36l8.58-23.496h6.501zm-13.2-11.748-1.056 3.201h4.983l-1.056-3.201-1.452-4.917z" android:fillColor="#202939"/>
+    </group>
+  </group>
+</vector>

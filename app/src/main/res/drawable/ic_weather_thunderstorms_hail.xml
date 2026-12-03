@@ -1,0 +1,19 @@
+<!-- Meteocons flat "thunderstorms-hail" by Bas Milius, MIT license. https://github.com/basmilius/meteocons (static v3.0.0-next.10) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+  <group>
+    <clip-path android:pathData="M0,0L128,0L128,128L0,128Z"/>
+    <path android:pathData="M90.389 63.086c2.295-9.204-2.648-18.95-11.38-22.604-8.744-3.658-19.181-.344-24.172 7.73-4.3-2.587-9.862-2.434-14.013.387-4.14 2.814-6.324 7.915-5.474 12.855-6.957 1.315-11.957 7.885-11.288 14.954.668 7.07 6.81 12.594 13.891 12.592h53.024C98.045 89 104 83.119 104 76.028c0-7.327-6.322-13.26-13.611-12.942" android:fillColor="#e6effc"/>
+    <group android:translateX="0" android:translateY="8">
+      <path android:pathData="M52 86a3 3 0 1 0 0 5.999A3 3 0 0 0 52 86" android:fillColor="#86c3db"/>
+    </group>
+    <path android:pathData="M64 86a3 3 0 1 0 0 5.999A3 3 0 0 0 64 86" android:fillColor="#86c3db"/>
+    <group android:translateX="0" android:translateY="8">
+      <path android:pathData="M76 86a3 3 0 1 0 0 5.999A3 3 0 0 0 76 86" android:fillColor="#86c3db"/>
+    </group>
+    <path android:pathData="m60 68-8 22.91h8L56 110l20-26.727H64L72 68z" android:fillColor="#f6a823"/>
+  </group>
+</vector>

@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">Weather</string>
+
+    <!-- Shared -->
+    <string name="common_cancel">Cancel</string>
+
+    <!-- Key labels -->
+    <string name="key_ok">OK</string>
+    <string name="key_back">Back</string>
+    <string name="key_left_right">Left/Right</string>
+    <string name="key_call">Call</string>
+    <string name="key_star">*</string>
+    <string name="key_pound">#</string>
+
+    <!-- Hints -->
+    <string name="hint_save">Save</string>
+    <string name="hint_refresh">Refresh</string>
+    <string name="hint_location">Location</string>
+    <string name="hint_locations">Locations</string>
+    <string name="hint_results">Results</string>
+    <string name="hint_erase">Erase</string>
+    <string name="hint_more">More</string>
+    <string name="hint_change">Change</string>
+    <string name="hint_select">Select</string>
+    <string name="hint_confirm_or_cancel">%1$s or %2$s</string>
+    <string name="hint_play">Play</string>
+    <string name="hint_pause">Pause</string>
+    <string name="hint_frames">Frames</string>
+    <string name="hint_zoom">Zoom</string>
+    <string name="hint_retry">Retry</string>
+    <string name="hint_style_default">Default</string>
+    <string name="hint_style_compact">Compact</string>
+    <string name="common_off">Off</string>
+
+    <!-- Titles -->
+    <string name="title_settings">Settings</string>
+    <string name="title_today">Today</string>
+    <string name="title_week">Week</string>
+    <string name="title_radar">Radar</string>
+    <string name="title_locations">Locations</string>
+    <string name="title_location_more">Location</string>
+    <string name="title_add_location">Add location</string>
+    <string name="title_about">About</string>
+    <string name="title_licences">Open-source licences</string>
+
+    <!-- Actions -->
+    <string name="action_today">Today</string>
+    <string name="action_week">Week</string>
+    <string name="action_radar">Radar</string>
+    <string name="action_locations">Locations</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_add_location">Add location</string>
+
+    <!-- Settings -->
+    <string name="settings_refresh_interval">Refresh interval</string>
+    <string name="settings_hint_bar">Hint bar</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_follow_family">Follow family</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_clear_cache">Clear tile cache</string>
+    <string name="settings_about">About</string>
+    <string name="settings_licences">Open-source licences</string>
+    <string name="settings_interval_1h">1 hour</string>
+    <string name="settings_interval_3h">3 hours</string>
+    <string name="settings_interval_6h">6 hours</string>
+    <string name="settings_interval_12h">12 hours</string>
+
+    <!-- Empty states -->
+    <string name="home_loading">Loading…</string>
+    <string name="home_no_data">No forecast yet</string>
+    <string name="home_no_location">No saved location</string>
+    <string name="home_add_prompt">Press OK to add one</string>
+    <string name="today_empty">No hours to show</string>
+    <string name="today_row">%1$s · %2$s · %3$s · %4$d%%</string>
+    <string name="week_empty">No forecast yet</string>
+    <string name="week_today">Today</string>
+    <string name="week_row_top">%1$s · %2$s</string>
+    <string name="week_row_bottom">%1$d%% · %2$s · %3$s</string>
+    <string name="radar_empty">No radar frames</string>
+    <string name="radar_loading">Loading radar…</string>
+    <string name="radar_error">Radar unavailable</string>
+    <string name="radar_no_location">Add a location to use radar</string>
+    <string name="radar_centre_description">Radar centred on %1$s</string>
+    <string name="radar_attribution">© OpenStreetMap · Radar © BoM via RainViewer</string>
+    <string name="locations_empty">No saved locations</string>
+    <string name="locations_count">%1$d of %2$d</string>
+    <string name="locations_cap_hint">Delete one to add another</string>
+    <string name="add_location_hint">Search for an Australian place</string>
+    <string name="add_location_searching">Searching…</string>
+    <string name="add_location_none">No places found</string>
+    <string name="add_location_error">Search failed</string>
+    <string name="add_location_cap">Location limit reached (%1$d)</string>
+    <string name="add_location_saved">Saved</string>
+
+    <!-- Home status and current conditions -->
+    <string name="home_refreshing">Updating…</string>
+    <string name="home_never_updated">Not yet updated</string>
+    <string name="home_update_failed">Update failed — press Call</string>
+    <string name="home_updated_just_now">Updated just now</string>
+    <string name="home_updated_minutes">Updated %d min ago</string>
+    <string name="home_feels_like">Feels like %1$s</string>
+    <string name="home_humidity">Humidity %d%%</string>
+    <string name="home_wind">Wind %1$s · %2$s</string>
+    <string name="home_next_rain">Rain possible %1$s</string>
+    <string name="home_rain_today">Rain today %d%%</string>
+    <string name="home_rain_next_3_days">Rain next 3 days %d%%</string>
+
+    <!-- Locations -->
+    <string name="locations_active">Active</string>
+    <string name="action_set_active">Set as active</string>
+    <string name="locations_delete_title">Delete location?</string>
+    <string name="locations_delete_message">Remove %1$s and its forecast?</string>
+    <string name="common_delete">Delete</string>
+
+    <!-- Licences -->
+    <string name="licences_full_text">Full text</string>
+    <string name="licence_unavailable">Licence text unavailable</string>
+    <plurals name="licences_library_count">
+        <item quantity="one">%d library</item>
+        <item quantity="other">%d libraries</item>
+    </plurals>
+
+    <!-- About -->
+    <string name="about_intro">A small, private weather app built for keypad phones. No accounts, no analytics, no tracking.</string>
+    <string name="about_data">It sends only what it must: the coordinates of your saved locations to Open-Meteo for forecasts, to RainViewer for radar tiles, and to OpenStreetMap for map tiles. A place search sends the typed name to Open-Meteo. Nothing else leaves the phone.</string>
+    <string name="about_attribution">Radar data © Bureau of Meteorology, via RainViewer. Map tiles © OpenStreetMap contributors.</string>
+    <string name="about_weather_sources">Forecasts and place search by Open-Meteo. While the Bureau of Meteorology upgrades its platforms, Australian forecasts use Open-Meteo\'s best-match global models.</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_no_permissions">This app requests no phone permissions.</string>
+
+    <!-- WMO weather codes -->
+    <string name="wmo_unknown">Unknown</string>
+    <string name="wmo_0">Clear sky</string>
+    <string name="wmo_1">Mainly clear</string>
+    <string name="wmo_2">Partly cloudy</string>
+    <string name="wmo_3">Overcast</string>
+    <string name="wmo_45">Fog</string>
+    <string name="wmo_48">Rime fog</string>
+    <string name="wmo_51">Light drizzle</string>
+    <string name="wmo_53">Moderate drizzle</string>
+    <string name="wmo_55">Dense drizzle</string>
+    <string name="wmo_56">Light freezing drizzle</string>
+    <string name="wmo_57">Dense freezing drizzle</string>
+    <string name="wmo_61">Slight rain</string>
+    <string name="wmo_63">Moderate rain</string>
+    <string name="wmo_65">Heavy rain</string>
+    <string name="wmo_66">Light freezing rain</string>
+    <string name="wmo_67">Heavy freezing rain</string>
+    <string name="wmo_71">Slight snow</string>
+    <string name="wmo_73">Moderate snow</string>
+    <string name="wmo_75">Heavy snow</string>
+    <string name="wmo_77">Snow grains</string>
+    <string name="wmo_80">Slight showers</string>
+    <string name="wmo_81">Moderate showers</string>
+    <string name="wmo_82">Violent showers</string>
+    <string name="wmo_85">Slight snow showers</string>
+    <string name="wmo_86">Heavy snow showers</string>
+    <string name="wmo_95">Thunderstorm</string>
+    <string name="wmo_96">Thunderstorm with hail</string>
+    <string name="wmo_99">Severe thunderstorm with hail</string>
+
+    <!-- Value formatting (used by ui/format/Formatters.kt) -->
+    <string name="format_temperature">%1$.1f°</string>
+    <string name="format_temp_range">%1$d°/%2$d°</string>
+    <string name="format_wind_speed">%1$d km/h</string>
+    <string name="format_millimetres">%1$.1f mm</string>
+    <string name="format_value_missing">–</string>
+
+    <!-- Compass points (16-point) -->
+    <string name="compass_n">N</string>
+    <string name="compass_nne">NNE</string>
+    <string name="compass_ne">NE</string>
+    <string name="compass_ene">ENE</string>
+    <string name="compass_e">E</string>
+    <string name="compass_ese">ESE</string>
+    <string name="compass_se">SE</string>
+    <string name="compass_sse">SSE</string>
+    <string name="compass_s">S</string>
+    <string name="compass_ssw">SSW</string>
+    <string name="compass_sw">SW</string>
+    <string name="compass_wsw">WSW</string>
+    <string name="compass_w">W</string>
+    <string name="compass_wnw">WNW</string>
+    <string name="compass_nw">NW</string>
+    <string name="compass_nnw">NNW</string>
+</resources>
