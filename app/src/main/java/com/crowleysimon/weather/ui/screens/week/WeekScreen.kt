@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +40,12 @@ fun WeekScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val location = state.location
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    // The rendered list can shrink once days before today drop out at a local
+    // midnight, so a remembered selection can fall past the end. Clamp it here:
+    // DpadList only clamps the row it scrolls to, not the index it is handed.
+    LaunchedEffect(state.days.size) {
+        selected = selected.coerceIn(0, state.days.lastIndex.coerceAtLeast(0))
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(

@@ -62,7 +62,13 @@ class WeekViewModel @Inject constructor(
                     .toInstant()
                     .toEpochMilli()
                 forecasts.observeDaily(location.id)
-                    .map { days -> WeekUiState(location, days, todayStart) }
+                    .map { days ->
+                        WeekUiState(
+                            location,
+                            days.filter { it.dateEpochMs >= todayStart },
+                            todayStart,
+                        )
+                    }
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WeekUiState())

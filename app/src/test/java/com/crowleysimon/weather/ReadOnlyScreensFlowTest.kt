@@ -271,7 +271,7 @@ class ReadOnlyScreensFlowTest {
      * ticker in `WeekViewModel` can re-derive `todayStartMs`; a value captured when
      * the location arrived leaves the marker on yesterday. Two exactly-known rows
      * make the marker's position unambiguous: after the crossing "Today" must sit on
-     * the 22nd and the 21st must fall back to its weekday label.
+     * the 22nd and the week must drop the 21st, which is now before today.
      */
     @Test
     fun weeks_today_marker_follows_local_midnight_while_the_screen_is_open() {
@@ -314,7 +314,9 @@ class ReadOnlyScreensFlowTest {
             "the 21st must lose the Today marker once local midnight has passed",
             !matches("Today · 20°/8°"),
         )
-        composeRule.onNodeWithText("Mon · 20°/8°").assertIsDisplayed()
+        // Days before today drop out of the week once the local day rolls over, so
+        // the superseded row is gone from the list rather than merely unlabelled.
+        composeRule.onNodeWithText("Mon · 20°/8°").assertDoesNotExist()
     }
 
     /** A location with no forecast says so on both read-only screens. */

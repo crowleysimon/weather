@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -138,6 +139,30 @@ class WeekTodayHighlightTest {
         runCurrent()
 
         assertEquals(localDayStart("2026-09-22"), awaitTodayStart(vm))
+        job.cancel()
+    }
+
+    @Test
+    fun hidesDaysBeforeTodayWhenLocalDayRollsOver() = runTest {
+        seed()
+        val vm = WeekViewModel(locations, settings, forecasts, clock)
+
+        val job = launch { vm.state.collect {} }
+        runCurrent()
+        assertEquals(localDayStart("2026-09-21"), awaitTodayStart(vm))
+
+        // The day rolls over while the screen stays open. The rows in the store
+        // still start at yesterday until a refresh prunes them, but the week the
+        // screen renders must start at today.
+        clock.set(Instant.parse("2026-09-22T09:45:00Z").toEpochMilli())
+        advanceTimeBy(61_000L)
+        runCurrent()
+
+        val todayStartMs = awaitTodayStart(vm)
+        val state = vm.state.value
+        assertEquals(localDayStart("2026-09-22"), state.days.first().dateEpochMs)
+        assertTrue(state.days.none { it.dateEpochMs < todayStartMs })
+
         job.cancel()
     }
 
