@@ -210,10 +210,13 @@ DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
 #   * For example: A user cannot expect ${Hostname} to be expanded, as it is an environment variable and will be
 #     treated as '${Hostname}' itself on the command line.
 
+# Keep family-ui's included-build outputs isolated from sibling apps; see
+# gradle/family-ui-isolation.init.gradle.
 set -- \
         "-Dorg.gradle.appname=$APP_BASE_NAME" \
         -classpath "$CLASSPATH" \
         -jar "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" \
+        --init-script "$APP_HOME/gradle/family-ui-isolation.init.gradle" \
         "$@"
 
 # Stop when "xargs" is not available.
