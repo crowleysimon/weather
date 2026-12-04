@@ -301,7 +301,7 @@ fun AddLocationScreen(
                     // bar offers the D-pad route to the results instead; the tap
                     // does what Down does, even when the search found no rows.
                     Hint(
-                        key = "▼",
+                        key = stringResource(R.string.key_down),
                         label = stringResource(R.string.hint_results),
                         onClick = { resultsFocus.requestFocus() },
                     ),

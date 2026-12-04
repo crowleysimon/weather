@@ -13,6 +13,7 @@
     <string name="key_call">Call</string>
     <string name="key_star">*</string>
     <string name="key_pound">#</string>
+    <string name="key_down">▼</string>
 
     <!-- Hints -->
     <string name="hint_save">Save</string>
