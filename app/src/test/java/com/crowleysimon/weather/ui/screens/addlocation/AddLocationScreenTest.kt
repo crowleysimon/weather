@@ -165,6 +165,25 @@ class AddLocationScreenTest {
     }
 
     @Test
+    fun tapping_the_save_hint_saves_the_first_result_and_closes() {
+        val controller = AppController(Navigator(), cycleActiveLocation = { true })
+        setContent(controller)
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
+        assertEventually("Wollongong, New South Wales")
+        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+
+        // The bar's Save hint is the touch fallback for the same OK action.
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        assertEquals(
+            listOf("Wollongong"),
+            runBlocking { locations.observeAll().first().map { it.name } },
+        )
+    }
+
+    @Test
     fun a_result_already_in_the_saved_list_is_marked_saved() {
         runBlocking { locations.add(results[0]) }
         val controller = AppController(Navigator(), cycleActiveLocation = { true })

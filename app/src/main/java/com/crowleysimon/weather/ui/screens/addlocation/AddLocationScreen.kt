@@ -278,6 +278,7 @@ fun AddLocationScreen(
                         canSave -> Hint(
                             stringResource(R.string.key_ok),
                             stringResource(R.string.hint_save),
+                            onOk,
                         )
                         backOnOk -> Hint(
                             stringResource(R.string.key_ok),
