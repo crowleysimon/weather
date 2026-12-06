@@ -761,6 +761,28 @@ class AddLocationFlowTest {
     }
 
     @Test
+    fun back_hides_the_keyboard_before_closing_the_screen() {
+        openAddLocationFromHome()
+
+        // The field owns focus on entry, so the IME is up: the state the family
+        // contract says the first Back must close the keyboard, not the screen.
+        composeRule.waitUntil(timeoutMillis = 10_000) { searchFieldHasFocus() }
+        assertTrue("the search field must own focus on entry", searchFieldHasFocus())
+
+        back()
+
+        // First Back: keyboard down, screen still up.
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
+        assertTrue("the screen must stay up after the first Back", matches(addTitle))
+
+        back()
+
+        // Second Back: now the screen closes.
+        await("No saved location")
+        assertTrue("the screen must close after the second Back", !matches(addTitle))
+    }
+
+    @Test
     fun back_closes_the_screen_without_saving() {
         openAddLocationFromHome()
         server.enqueue(realGeocodeFixture())

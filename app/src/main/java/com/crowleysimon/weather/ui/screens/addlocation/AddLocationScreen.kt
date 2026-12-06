@@ -20,9 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -66,10 +68,12 @@ fun AddLocationScreen(
     var fieldFocused by remember { mutableStateOf(true) }
     val fieldFocus = remember { FocusRequester() }
     val resultsFocus = remember { FocusRequester() }
-
+    val keyboard = LocalSoftwareKeyboardController.current
+    var backHideDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.resetSearch()
         fieldFocus.requestFocus()
+        keyboard?.show()
     }
     LaunchedEffect(state.results.size) {
         selected = selected.coerceIn(0, state.results.lastIndex.coerceAtLeast(0))
@@ -106,6 +110,21 @@ fun AddLocationScreen(
         }
     }
 
+    fun hideIme() {
+        keyboard?.hide()
+        backHideDone = true
+        controller.hardwareShortcutsEnabled = true
+        resultsFocus.requestFocus()
+    }
+
+    BackHandler(enabled = fieldFocused && state.query.isBlank()) {
+        if (!backHideDone) {
+            hideIme()
+        } else {
+            onClose()
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(title = stringResource(R.string.title_add_location))
         OutlinedTextField(
@@ -128,7 +147,7 @@ fun AddLocationScreen(
                 .onFocusChanged { focusState ->
                     fieldFocused = focusState.isFocused
                     controller.hardwareShortcutsEnabled = !focusState.isFocused
-                }
+                    if (focusState.isFocused) backHideDone = false                }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) {
                         false
