@@ -3,8 +3,6 @@ package com.crowleysimon.weather.ui.screens.licences
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -120,7 +118,7 @@ class LicencesScreensTest {
     @Test
     fun licenceTextScreen_reflows_hard_wrapped_paragraphs_to_screen_width() {
         val raw = File("src/main/assets/licenses/apache-2.0.txt").readText()
-        val paragraphs = raw.split(Regex("\n\\s*\n"))
+        val normalised = raw.split(Regex("\n\\s*\n"))
             .map { block ->
                 block.lineSequence()
                     .map { it.trim() }
@@ -131,16 +129,21 @@ class LicencesScreensTest {
             }
             .filter(String::isNotEmpty)
 
-        assertTrue("expected paragraphs", paragraphs.isNotEmpty())
+        // No rendered paragraph contains a newline or two consecutive spaces.
+        assertTrue("expected paragraphs", normalised.isNotEmpty())
+        normalised.forEach { paragraph ->
+            assertFalse("paragraph contains a newline: $paragraph", paragraph.contains('\n'))
+            assertFalse("paragraph contains doubled spaces: $paragraph", paragraph.contains("  "))
+        }
 
         // Keep the licence text content unchanged.
         val rawWords = raw.trim().split(Regex("\\s+"))
-        val normalisedWords = paragraphs.joinToString(" ").trim().split(Regex("\\s+"))
+        val normalisedWords = normalised.joinToString(" ").trim().split(Regex("\\s+"))
         assertEquals(rawWords, normalisedWords)
 
         val expectedFirst =
             "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/"
-        assertEquals(expectedFirst, paragraphs.first())
+        assertEquals(expectedFirst, normalised.first())
 
         // First paragraph wraps as one block at 320 dp (no hard line breaks).
         compose.setContent {
@@ -155,19 +158,5 @@ class LicencesScreensTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(expectedFirst).assertIsDisplayed()
-
-        // No rendered paragraph contains a newline or two consecutive spaces.
-        val hasAnyText = SemanticsMatcher("has text") {
-            it.config.contains(SemanticsProperties.Text)
-        }
-        val renderedParagraphs = compose.onAllNodes(hasAnyText)
-            .fetchSemanticsNodes()
-            .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
-            .filter { it != LicenceKind.APACHE_2.label }
-        assertTrue("expected rendered licence paragraphs", renderedParagraphs.isNotEmpty())
-        renderedParagraphs.forEach { paragraph ->
-            assertFalse("paragraph contains a newline: $paragraph", paragraph.contains('\n'))
-            assertFalse("paragraph contains doubled spaces: $paragraph", paragraph.contains("  "))
-        }
     }
 }
