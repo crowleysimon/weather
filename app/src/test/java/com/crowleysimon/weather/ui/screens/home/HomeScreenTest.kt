@@ -5,7 +5,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -55,6 +58,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -129,8 +133,10 @@ class HomeScreenTest {
             precipitationSum = listOf(0.2, 4.0, 0.0, 8.2),
             precipitationProbabilityMax = listOf(29, 10, 40, 90),
         ),
+        hourlyRainProbability: Int = 35,
+        locationId: String? = null,
     ) {
-        val id = locations.add(
+        val id = locationId ?: locations.add(
             GeoResult(
                 name = "Wollongong",
                 admin1 = "New South Wales",
@@ -160,7 +166,7 @@ class HomeScreenTest {
                 hourly = HourlyBlock(
                     time = listOf("2026-09-21T20:00"),
                     temperature2m = listOf(9.7),
-                    precipitationProbability = listOf(35),
+                    precipitationProbability = listOf(hourlyRainProbability),
                     precipitation = listOf(0.1),
                     weatherCode = listOf(51),
                     isDay = listOf(0),
@@ -395,6 +401,69 @@ class HomeScreenTest {
             assertEquals(Screen.Settings, navigator.current)
         }
     }
+
+    /**
+     * A taller conditions block is list content: adding the next-rain line pushes
+     * every row down without changing the menu, so neither DpadList's selected
+     * index/items-size effect nor Home's screens-size trim used to re-reveal the
+     * selected row. Settings is the last row, so it is the row that fell under the
+     * pinned hint bar. The larger font makes the block overflow at the 320 × 620
+     * proof viewport; the geometry under test is still the header growth, not type.
+     */
+    @Test
+    @Config(qualifiers = "w320dp-h620dp", fontScale = 1.5f)
+    fun growing_the_conditions_block_keeps_the_selected_settings_row_visible() {
+        runBlocking { seedWithForecast(hourlyRainProbability = 10) }
+        setContent(Navigator())
+        assertEventually("9.7°")
+        assertEventually("Rain today 29%")
+        composeRule.onAllNodes(hasText("Rain possible", substring = true)).assertCountEquals(0)
+
+        repeat(4) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            useUnmergedTree = true,
+        ).assertIsSelected().assertIsDisplayed()
+
+        // The active location refreshes and the block gains its next-rain line
+        // while Settings stays selected.
+        runBlocking {
+            seedWithForecast(
+                hourlyRainProbability = 35,
+                locationId = locations.observeAll().first().single().id,
+            )
+        }
+        assertEventually("Rain possible 8 pm")
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { settingsRowFitsInsideTheList() }
+        assertTrue(
+            "the selected Settings row must stay fully above the pinned hint bar",
+            settingsRowFitsInsideTheList(),
+        )
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            useUnmergedTree = true,
+        ).assertIsSelected().assertIsDisplayed()
+    }
+
+    /**
+     * The selected Settings row's bounds against the list viewport, not the root:
+     * the hint bar is outside the list, so a row under the bar is still inside the
+     * root and would pass a root-bounds check.
+     */
+    private fun settingsRowFitsInsideTheList(): Boolean = runCatching {
+        // Unclipped, because a row clipped by the lazy list reports the clipped
+        // edge as its bottom and would pass against the viewport bounds.
+        val viewport = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        val row = composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        row.top >= viewport.top && row.bottom <= viewport.bottom + 1.dp
+    }.getOrDefault(false)
 
     @Test
     fun empty_state_menu_has_no_rows_that_lead_to_an_empty_screen() {

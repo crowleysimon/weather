@@ -16,12 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -86,23 +88,38 @@ fun HomeScreen(
             selected = selected.coerceIn(0, screens.lastIndex.coerceAtLeast(0))
         }
         val listState = rememberLazyListState()
+        var headerHeight by remember { mutableIntStateOf(0) }
         // DpadList scrolls the selected row to the top of the list whenever it
         // enters composition, so a restored Radar row used to drag the whole
         // conditions block off the top even when every row already fit. Wait
         // for that scroll, then trim it back to the smallest offset that still
         // shows the row in full: Home rests at offset 0 while the block fits.
-        LaunchedEffect(screens.size) {
+        //
+        // The block is list content, so when its height changes it pushes an
+        // already-settled row down without changing the menu size or selection.
+        // Re-run on headerHeight and scroll forward as well as back, otherwise
+        // the last row stays partly under the pinned hint bar until a key moves
+        // focus. Row 0's target is the header itself, which must not be scrolled
+        // past, so forward correction applies only to a selected row.
+        LaunchedEffect(screens.size, headerHeight) {
             if (screens.isEmpty()) return@LaunchedEffect
             // Let DpadList's own scroll, composed below, start first.
             withFrameNanos { }
             snapshotFlow { listState.isScrollInProgress }.first { !it }
             val target = if (selected > 0) selected + 1 else 0
-            val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-                ?: return@LaunchedEffect
-            val overscroll = row.offset + row.size - listState.layoutInfo.viewportSize.height
-            // Only ever scroll back towards the start: the row is already
-            // visible, and a negative delta is clamped at the top of the list.
-            if (overscroll < 0) listState.scrollBy(overscroll.toFloat())
+            var row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+            if (row == null) {
+                // A large header growth can push the row out of the composed
+                // window; bring it back before measuring its overscroll.
+                listState.scrollToItem(target)
+                withFrameNanos { }
+                row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+            }
+            val rowInfo = row ?: return@LaunchedEffect
+            val overscroll = rowInfo.offset + rowInfo.size - listState.layoutInfo.viewportSize.height
+            if (overscroll < 0 || (overscroll > 0 && selected > 0)) {
+                listState.scrollBy(overscroll.toFloat())
+            }
         }
         DpadList(
             items = screens,
@@ -118,7 +135,7 @@ fun HomeScreen(
             // weighted list and the hint bar to zero. Scrolling with the rows
             // keeps the bar pinned and its Refresh hint on screen and tappable.
             header = {
-                Column {
+                Column(modifier = Modifier.onSizeChanged { headerHeight = it.height }) {
                     when {
                         !state.loaded -> {
                             Text(
