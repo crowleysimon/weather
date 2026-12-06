@@ -3,6 +3,8 @@ package com.crowleysimon.weather.ui.screens.licences
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -129,12 +131,7 @@ class LicencesScreensTest {
             }
             .filter(String::isNotEmpty)
 
-        // No rendered paragraph contains a newline or two consecutive spaces.
         assertTrue("expected paragraphs", paragraphs.isNotEmpty())
-        paragraphs.forEach { paragraph ->
-            assertFalse("paragraph contains a newline: $paragraph", paragraph.contains('\n'))
-            assertFalse("paragraph contains doubled spaces: $paragraph", paragraph.contains("  "))
-        }
 
         // Keep the licence text content unchanged.
         val rawWords = raw.trim().split(Regex("\\s+"))
@@ -158,5 +155,19 @@ class LicencesScreensTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(expectedFirst).assertIsDisplayed()
+
+        // No rendered paragraph contains a newline or two consecutive spaces.
+        val hasAnyText = SemanticsMatcher("has text") {
+            it.config.contains(SemanticsProperties.Text)
+        }
+        val renderedParagraphs = compose.onAllNodes(hasAnyText)
+            .fetchSemanticsNodes()
+            .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
+            .filter { it != LicenceKind.APACHE_2.label }
+        assertTrue("expected rendered licence paragraphs", renderedParagraphs.isNotEmpty())
+        renderedParagraphs.forEach { paragraph ->
+            assertFalse("paragraph contains a newline: $paragraph", paragraph.contains('\n'))
+            assertFalse("paragraph contains doubled spaces: $paragraph", paragraph.contains("  "))
+        }
     }
 }
