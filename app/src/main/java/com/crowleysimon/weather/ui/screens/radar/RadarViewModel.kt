@@ -163,6 +163,10 @@ class RadarViewModel @Inject constructor(
             mutations.value = mutations.value.copy(tilesLoading = false)
             return
         }
+        // Capture the frame the user is currently looking at before rebuilding the
+        // loop, so the same timestamp stays on screen across the zoom instead of
+        // snapping back to the newest frame.
+        val targetTimeSec = current.currentFrame?.timeSec
         pendingZoomStep = next
         mutations.value = mutations.value.copy(tilesLoading = true)
         loadJob?.cancel()
@@ -172,8 +176,8 @@ class RadarViewModel @Inject constructor(
 
             // Newest first here too: a zoom keypress is answered by the new
             // basemap and the newest frame, not by the whole loop. Each older
-            // frame is prepended as it arrives, with the index moving with the
-            // list so the frame on screen keeps its time.
+            // frame is prepended as it arrives, with the index tracking the
+            // timestamp that was on screen (or the nearest available frame).
             var frames: List<RadarFrameData> = emptyList()
             var painted = false
             for (spec in frameSpecs.asReversed()) {
@@ -186,14 +190,14 @@ class RadarViewModel @Inject constructor(
                         zoomStep = next,
                         osmTiles = osm,
                         frames = frames,
-                        frameIndex = 0,
+                        frameIndex = frameIndexFor(frames, targetTimeSec),
                         tilesLoading = false,
                     )
                     painted = true
                 } else {
                     mutations.value = mutations.value.copy(
                         frames = frames,
-                        frameIndex = mutations.value.frameIndex + 1,
+                        frameIndex = frameIndexFor(frames, targetTimeSec),
                     )
                 }
             }
@@ -202,6 +206,29 @@ class RadarViewModel @Inject constructor(
                 mutations.value = mutations.value.copy(tilesLoading = false)
             }
         }
+    }
+
+    /**
+     * Index of the frame whose timestamp matches [targetTimeSec] in [frames], or,
+     * when that timestamp is unavailable in the (possibly still-growing) zoomed
+     * loop, the index of the nearest frame by time. Keeps the displayed read time
+     * honest during and after a zoom.
+     */
+    private fun frameIndexFor(frames: List<RadarFrameData>, targetTimeSec: Long?): Int {
+        if (frames.isEmpty()) return 0
+        if (targetTimeSec == null) return frames.lastIndex.coerceAtLeast(0)
+        val exact = frames.indexOfFirst { it.timeSec == targetTimeSec }
+        if (exact >= 0) return exact
+        var best = 0
+        var bestDelta = Long.MAX_VALUE
+        for (i in frames.indices) {
+            val delta = kotlin.math.abs(frames[i].timeSec - targetTimeSec)
+            if (delta < bestDelta) {
+                bestDelta = delta
+                best = i
+            }
+        }
+        return best
     }
 
     /** Called by the screen's 500 ms ticker while playing. */

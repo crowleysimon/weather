@@ -366,4 +366,45 @@ class RadarViewModelTest {
         assertEquals(RadarRules.DEFAULT_ZOOM_STEP, vm.state.value.zoomStep)
         assertEquals(RadarStatus.ERROR, vm.state.value.status)
     }
+
+    @Test
+    fun zoom_preserves_the_paused_frame_timestamp_in_both_directions() = runTest {
+        // Zoom in.
+        seedActiveLocation()
+        val tilesIn = FakeTiles(onePixelPng)
+        val vmIn = viewModel(RadarSource { maps(100L, 700L, 1300L) }, tilesIn)
+        vmIn.state.first { it.status == RadarStatus.READY && it.frames.size == 3 }
+        vmIn.step(-1) // pause on the middle frame (700L)
+        assertEquals(1, vmIn.state.value.frameIndex)
+        assertFalse(vmIn.state.value.playing)
+        assertEquals(700L, vmIn.state.value.currentFrame?.timeSec)
+
+        vmIn.zoom(1)
+        val zoomedIn = vmIn.state.first {
+            it.zoomStep == RadarRules.DEFAULT_ZOOM_STEP + 1 && it.frames.size == 3
+        }
+        assertEquals(
+            "zoom in should keep the paused frame's timestamp",
+            700L,
+            zoomedIn.currentFrame?.timeSec,
+        )
+
+        // Zoom out.
+        val tilesOut = FakeTiles(onePixelPng)
+        val vmOut = viewModel(RadarSource { maps(100L, 700L, 1300L) }, tilesOut)
+        vmOut.state.first { it.status == RadarStatus.READY && it.frames.size == 3 }
+        vmOut.step(-1) // pause on the middle frame (700L)
+        assertEquals(1, vmOut.state.value.frameIndex)
+        assertFalse(vmOut.state.value.playing)
+
+        vmOut.zoom(-1)
+        val zoomedOut = vmOut.state.first {
+            it.zoomStep == RadarRules.DEFAULT_ZOOM_STEP - 1 && it.frames.size == 3
+        }
+        assertEquals(
+            "zoom out should keep the paused frame's timestamp",
+            700L,
+            zoomedOut.currentFrame?.timeSec,
+        )
+    }
 }
