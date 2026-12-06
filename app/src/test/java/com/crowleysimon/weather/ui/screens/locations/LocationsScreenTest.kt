@@ -217,4 +217,22 @@ class LocationsScreenTest {
         val wollongong = runBlocking { locations.observeAll().first().first { it.name == "Wollongong" } }
         assertEquals(Screen.LocationsMore(wollongong.id), navigator.current)
     }
+
+    @Test
+    fun active_marker_falls_back_to_first_place_when_no_explicit_active_id() {
+        setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
+        // No activeLocationId set — the first saved place is the effective active one.
+        assertEventually("1 Wollongong, New South Wales · Active")
+        composeRule.onAllNodesWithText("2 Canberra, Australian Capital Territory · Active").assertCountEquals(0)
+
+        // Explicitly activate Canberra, then delete it; the marker should move to the new first.
+        val canberra = runBlocking { locations.observeAll().first().first { it.name == "Canberra" } }
+        runBlocking { settings.setActiveLocationId(canberra.id) }
+        assertEventually("2 Canberra, Australian Capital Territory · Active")
+
+        runBlocking { viewModel.delete(canberra.id).join() }
+
+        assertEventually("1 Wollongong, New South Wales · Active")
+        composeRule.onAllNodesWithText("Canberra", substring = true).assertCountEquals(0)
+    }
 }

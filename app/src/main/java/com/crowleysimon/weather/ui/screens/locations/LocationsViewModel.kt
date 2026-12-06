@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -22,7 +23,8 @@ class LocationsViewModel @Inject constructor(
     val rows: StateFlow<List<LocationEntity>> = locations.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val activeId: StateFlow<String?> = settings.activeLocationId
+    val activeId: StateFlow<String?> = locations.observeActive(settings.activeLocationId)
+        .map { it?.id }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setActive(id: String): Job = viewModelScope.launch { settings.setActiveLocationId(id) }
