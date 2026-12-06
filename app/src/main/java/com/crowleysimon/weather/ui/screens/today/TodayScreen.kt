@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +40,12 @@ fun TodayScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val location = state.location
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    // The rendered list can shrink once hours pass, so a remembered selection can
+    // fall past the end. Clamp it here: DpadList only clamps the row it scrolls
+    // to, not the index it is handed.
+    LaunchedEffect(state.hours.size) {
+        selected = selected.coerceIn(0, state.hours.lastIndex.coerceAtLeast(0))
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(

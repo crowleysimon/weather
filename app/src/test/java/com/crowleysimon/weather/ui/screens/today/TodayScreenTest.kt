@@ -1,11 +1,18 @@
 package com.crowleysimon.weather.ui.screens.today
 
 import android.content.Context
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
@@ -130,5 +137,70 @@ class TodayScreenTest {
         assertEventually("No hours to show")
         composeRule.onAllNodesWithTag(WEATHER_ICON_TAG, useUnmergedTree = true).assertCountEquals(0)
         composeRule.assertHintBarHidden()
+    }
+
+    @Test
+    fun clamps_selection_when_hours_shrink() {
+        val hour8pm = 1789984800000L // 2026-09-21 20:00 Australia/Sydney
+        val hour9pm = 1789988400000L
+        val locationId = runBlocking {
+            val id = locations.add(
+                GeoResult("Wollongong", "New South Wales", -34.42, 150.89, "Australia/Sydney"),
+            )
+            settings.setActiveLocationId(id)
+            database.forecastDao().putHourly(
+                listOf(hour8pm, hour9pm).map { start ->
+                    HourlyEntity(
+                        locationId = id,
+                        startEpochMs = start,
+                        temperatureC = 9.7,
+                        precipMm = 0.1,
+                        precipProbabilityPct = 20,
+                        weatherCode = 51,
+                    )
+                },
+            )
+            id
+        }
+        setContent()
+
+        assertEventually("8 pm")
+        assertEventually("9 pm")
+
+        // Move selection to the second (last) row.
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("9 pm", substring = true)),
+            useUnmergedTree = true,
+        ).assertIsSelected()
+
+        // Shrink the list to one hour while the screen is still showing.
+        runBlocking {
+            database.forecastDao().deleteHourlyFor(locationId)
+            database.forecastDao().putHourly(
+                listOf(
+                    HourlyEntity(
+                        locationId = locationId,
+                        startEpochMs = hour8pm,
+                        temperatureC = 9.7,
+                        precipMm = 0.1,
+                        precipProbabilityPct = 20,
+                        weatherCode = 51,
+                    ),
+                ),
+            )
+        }
+        // The 9 pm row is gone; the remembered selection (index 1) is now past the
+        // end. Without a clamp no row is selected and OK does nothing.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText("9 pm", substring = true)).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("8 pm", substring = true)),
+            useUnmergedTree = true,
+        ).assertIsSelected()
     }
 }
