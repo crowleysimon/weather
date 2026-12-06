@@ -24,6 +24,18 @@ import com.crowleysimon.family.ui.components.ScreenHeader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal fun normaliseLicenceText(text: String): List<String> =
+    text.split(Regex("\n\\s*\n"))
+        .map { paragraph ->
+            paragraph.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .replace(Regex(" {2,}"), " ")
+        }
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+
 /** Long licence text as focusable paragraph blocks so Up/Down scrolls (§1 recipe). */
 @Composable
 fun LicenceTextScreen(
@@ -40,10 +52,7 @@ fun LicenceTextScreen(
                         .bufferedReader()
                         .use { it.readText() }
                 }.getOrDefault("")
-            }
-                .split(Regex("\n\\s*\n"))
-                .map(String::trim)
-                .filter(String::isNotEmpty)
+            }.let(::normaliseLicenceText)
         } ?: emptyList()
     }
     var selected by rememberSaveable { mutableIntStateOf(0) }

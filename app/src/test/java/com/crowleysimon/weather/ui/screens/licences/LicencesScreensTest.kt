@@ -1,17 +1,24 @@
 package com.crowleysimon.weather.ui.screens.licences
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.crowleysimon.weather.R
 import com.crowleysimon.weather.testing.ScreenHost
 import com.crowleysimon.weather.testing.assertHintBarHidden
 import com.crowleysimon.weather.ui.theme.WeatherTheme
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -106,5 +113,50 @@ class LicencesScreensTest {
         compose.onNodeWithText(context.getString(R.string.licence_unavailable))
             .assertIsDisplayed()
         compose.assertHintBarHidden()
+    }
+
+    @Test
+    fun licenceTextScreen_reflows_hard_wrapped_paragraphs_to_screen_width() {
+        val raw = File("src/main/assets/licenses/apache-2.0.txt").readText()
+        val paragraphs = raw.split(Regex("\n\\s*\n"))
+            .map { block ->
+                block.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ")
+                    .replace(Regex(" {2,}"), " ")
+                    .trim()
+            }
+            .filter(String::isNotEmpty)
+
+        // No rendered paragraph contains a newline or two consecutive spaces.
+        assertTrue("expected paragraphs", paragraphs.isNotEmpty())
+        paragraphs.forEach { paragraph ->
+            assertFalse("paragraph contains a newline: $paragraph", paragraph.contains('\n'))
+            assertFalse("paragraph contains doubled spaces: $paragraph", paragraph.contains("  "))
+        }
+
+        // Keep the licence text content unchanged.
+        val rawWords = raw.trim().split(Regex("\\s+"))
+        val normalisedWords = paragraphs.joinToString(" ").trim().split(Regex("\\s+"))
+        assertEquals(rawWords, normalisedWords)
+
+        val expectedFirst =
+            "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/"
+        assertEquals(expectedFirst, paragraphs.first())
+
+        // First paragraph wraps as one block at 320 dp (no hard line breaks).
+        compose.setContent {
+            WeatherTheme {
+                Box(modifier = Modifier.width(320.dp)) {
+                    ScreenHost {
+                        LicenceTextScreen(licenceId = LicenceKind.APACHE_2.id, onClose = {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(expectedFirst).assertIsDisplayed()
     }
 }
