@@ -440,15 +440,11 @@ class LocationManagementFlowTest {
 
         composeRule.onNodeWithText("Delete").performClick()
 
-        // Wollongong is gone, so the remaining row takes the first slot and the
-        // "Active" marker goes with the location that had it.
-        await("1 Canberra, Australian Capital Territory")
+        // Wollongong is gone, so the remaining row takes the first slot and
+        // becomes the fallback active place while the stored selection is cleared.
+        await("1 Canberra, Australian Capital Territory · Active")
         awaitActiveId(null)
         assertNull("the stale selection must be cleared", activeId())
-        assertTrue(
-            "the marker must not survive the location it belonged to",
-            !matches("1 Canberra, Australian Capital Territory · Active"),
-        )
         back()
         await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()

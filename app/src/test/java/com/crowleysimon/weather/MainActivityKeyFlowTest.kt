@@ -396,7 +396,7 @@ class MainActivityKeyFlowTest {
 
         press(KeyEvent.KEYCODE_STAR)
 
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
     }
 
     /**
@@ -410,7 +410,7 @@ class MainActivityKeyFlowTest {
         awaitHome()
 
         composeRule.activity.holdKey(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
 
         back()
         assertOnHome()
@@ -547,7 +547,7 @@ class MainActivityKeyFlowTest {
         press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // Row 4 is Locations, reached only if all three moves landed.
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
     }
 
     // ------------------------------------------------------- global consumption
@@ -583,7 +583,7 @@ class MainActivityKeyFlowTest {
         assertEquals("Call at the root must refresh", 1, settledRefreshCount())
 
         assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
         press(KeyEvent.KEYCODE_BACK)
         awaitHome()
 
@@ -678,7 +678,7 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_locations() {
         awaitHome()
         press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
 
         assertGlobalKeysConsumedOn("Locations")
     }
@@ -687,7 +687,7 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_locations_more() {
         awaitHome()
         press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
         press(KeyEvent.KEYCODE_STAR)
         await("1 Set as active")
 
@@ -703,7 +703,7 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_add_location_with_the_field_focused() {
         awaitHome()
         press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong, New South Wales")
+        await("1 Wollongong, New South Wales · Active")
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Search for an Australian place")

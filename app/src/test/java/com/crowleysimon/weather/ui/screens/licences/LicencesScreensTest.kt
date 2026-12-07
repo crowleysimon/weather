@@ -155,7 +155,9 @@ class LicencesScreensTest {
                 }
             }
         }
-        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText(expectedFirst).fetchSemanticsNodes().isNotEmpty()
+        }
 
         compose.onNodeWithText(expectedFirst).assertIsDisplayed()
     }

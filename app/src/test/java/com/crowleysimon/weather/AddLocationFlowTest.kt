@@ -219,7 +219,10 @@ class AddLocationFlowTest {
         press(KeyEvent.KEYCODE_STAR)
 
         composeRule.onNodeWithText(addTitle).assertIsDisplayed()
-        assertTrue("the Locations screen must not open behind the IME", !matches("1 Wollongong, New South Wales"))
+        assertTrue(
+            "the Locations screen must not open behind the IME",
+            !matches("1 Wollongong, New South Wales", substring = true),
+        )
     }
 
     /** ...and it comes back on the way out, so `*` works again on the next screen. */
@@ -429,7 +432,7 @@ class AddLocationFlowTest {
     fun moving_focus_to_the_results_re_enables_the_global_shortcuts() {
         val firstId = runBlocking { locations.addSample("Wollongong") }
         val secondId = runBlocking { locations.addSample("Canberra") }
-        openAddLocationFromLocations(firstRow = "1 Wollongong, New South Wales", savedRows = 2)
+        openAddLocationFromLocations(firstRow = "1 Wollongong, New South Wales · Active", savedRows = 2)
         server.enqueue(realGeocodeFixture())
         type("wollongong")
         await(firstResult)
@@ -509,7 +512,7 @@ class AddLocationFlowTest {
         runBlocking {
             repeat(8) { i -> locations.addSample("Place $i") }
         }
-        openAddLocationFromLocations(firstRow = "1 Place 0, New South Wales", savedRows = 8)
+        openAddLocationFromLocations(firstRow = "1 Place 0, New South Wales · Active", savedRows = 8)
 
         // The count can reach the cap while the screen is open; the screen still
         // has to stop advertising Save as soon as it does.
@@ -543,7 +546,7 @@ class AddLocationFlowTest {
 
         // OK on the unselectable list performs the Back action the bar names.
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("1 Place 0, New South Wales")
+        await("1 Place 0, New South Wales · Active")
         assertEquals("OK at the cap must not save", 9, savedCount())
 
         // The cap hides the Add row and says how to free a slot instead.
