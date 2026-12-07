@@ -3,6 +3,8 @@ package com.crowleysimon.weather.ui.screens.licences
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -118,18 +120,9 @@ class LicencesScreensTest {
     @Test
     fun licenceTextScreen_reflows_hard_wrapped_paragraphs_to_screen_width() {
         val raw = File("src/main/assets/licenses/apache-2.0.txt").readText()
-        val normalised = raw.split(Regex("\n\\s*\n"))
-            .map { block ->
-                block.lineSequence()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString(" ")
-                    .replace(Regex(" {2,}"), " ")
-                    .trim()
-            }
-            .filter(String::isNotEmpty)
+        val normalised = normaliseLicenceText(raw)
 
-        // No rendered paragraph contains a newline or two consecutive spaces.
+        // No normalised paragraph contains a newline or two consecutive spaces.
         assertTrue("expected paragraphs", normalised.isNotEmpty())
         normalised.forEach { paragraph ->
             assertFalse("paragraph contains a newline: $paragraph", paragraph.contains('\n'))
@@ -145,7 +138,8 @@ class LicencesScreensTest {
             "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/"
         assertEquals(expectedFirst, normalised.first())
 
-        // First paragraph wraps as one block at 320 dp (no hard line breaks).
+        // Render at 320 dp and verify every rendered paragraph has no hard line breaks
+        // or doubled spaces.
         compose.setContent {
             WeatherTheme {
                 Box(modifier = Modifier.width(320.dp)) {
@@ -160,5 +154,15 @@ class LicencesScreensTest {
         }
 
         compose.onNodeWithText(expectedFirst).assertIsDisplayed()
+        val renderedTexts = compose.onAllNodes(hasText("", substring = true), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+            .map { it.text }
+            .filter { it.isNotEmpty() }
+        assertTrue("expected rendered licence paragraphs", renderedTexts.size >= 2)
+        renderedTexts.forEach { text ->
+            assertFalse("rendered text contains a newline: $text", text.contains('\n'))
+            assertFalse("rendered text contains doubled spaces: $text", text.contains("  "))
+        }
     }
 }

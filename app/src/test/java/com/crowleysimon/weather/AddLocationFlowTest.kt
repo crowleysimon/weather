@@ -774,7 +774,9 @@ class AddLocationFlowTest {
 
         back()
 
-        // First Back: keyboard down, screen still up.
+        // First Back: keyboard down (field loses focus), screen still up.
+        composeRule.waitUntil(timeoutMillis = 5_000) { !searchFieldHasFocus() }
+        assertTrue("the first Back must move focus off the search field to hide the IME", !searchFieldHasFocus())
         composeRule.onNodeWithText(addTitle).assertIsDisplayed()
         assertTrue("the screen must stay up after the first Back", matches(addTitle))
 
