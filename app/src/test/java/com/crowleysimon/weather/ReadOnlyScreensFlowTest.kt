@@ -501,6 +501,17 @@ class ReadOnlyScreensFlowTest {
         )
     }
 
+    @Test
+    fun settingsToLicencesToLicenceTextUnwindsCleanlyBackToHome() {
+        openMitText()
+        press(KeyEvent.KEYCODE_BACK)
+        await("MIT License")
+        press(KeyEvent.KEYCODE_BACK)
+        await("Refresh interval:", substring = true)
+        press(KeyEvent.KEYCODE_BACK)
+        await(homeFirstRow)
+    }
+
     private fun openLicences() {
         press(KeyEvent.KEYCODE_5)
         await("Refresh interval:", substring = true)
