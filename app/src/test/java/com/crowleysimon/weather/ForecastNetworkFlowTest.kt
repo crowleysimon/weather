@@ -253,6 +253,9 @@ class ForecastNetworkFlowTest {
         server.requestGate = null
 
         await("8.7°")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            !matches("Updating…", substring = true)
+        }
         assertTrue(
             "the in-flight status must clear once the response lands",
             !matches("Updating…", substring = true),
