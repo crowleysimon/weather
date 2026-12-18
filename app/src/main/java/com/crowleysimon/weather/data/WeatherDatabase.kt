@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
         DailyEntity::class,
     ],
     version = WeatherDatabase.VERSION,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class WeatherDatabase : RoomDatabase() {
     abstract fun locationDao(): LocationDao

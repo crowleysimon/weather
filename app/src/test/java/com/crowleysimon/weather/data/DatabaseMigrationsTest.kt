@@ -8,6 +8,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -60,6 +61,33 @@ class DatabaseMigrationsTest {
         }
     }
 
+    @Test
+    fun exportedSchemaV2MatchesRoomDatabase() {
+        val schemaJson = checkNotNull(
+            javaClass.classLoader?.getResourceAsStream(SCHEMA_V2_PATH),
+        ) { "Exported Room v2 schema missing at $SCHEMA_V2_PATH" }
+            .bufferedReader()
+            .use { it.readText() }
+        val schemaDatabase = JSONObject(schemaJson).getJSONObject("database")
+        assertEquals(WeatherDatabase.VERSION, schemaDatabase.getInt("version"))
+        val exportedHash = schemaDatabase.getString("identityHash")
+
+        val database = Room.databaseBuilder(context, WeatherDatabase::class.java, DB_NAME)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val liveHash = database.openHelper.writableDatabase
+                .query("SELECT identity_hash FROM room_master_table WHERE id = 42")
+                .use { cursor ->
+                    check(cursor.moveToFirst()) { "room_master_table missing identity_hash row" }
+                    cursor.getString(0)
+                }
+            assertEquals(exportedHash, liveHash)
+        } finally {
+            database.close()
+        }
+    }
+
     private fun createVersion1() {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(DB_NAME)
@@ -104,6 +132,7 @@ class DatabaseMigrationsTest {
 
     private companion object {
         const val DB_NAME = "weather-migration-test.db"
+        const val SCHEMA_V2_PATH = "com.crowleysimon.weather.data.WeatherDatabase/2.json"
 
         val VERSION_1_SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `locations` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, " +

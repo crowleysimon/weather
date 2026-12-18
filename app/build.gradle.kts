@@ -96,6 +96,12 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets {
+        getByName("test") {
+            assets.srcDir("$projectDir/schemas")
+            resources.srcDir("$projectDir/schemas")
+        }
+    }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -144,6 +150,10 @@ androidComponents {
 baselineProfile {
     saveInSrc = true
     mergeIntoMain = true
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 tasks.withType<Test>().configureEach {
