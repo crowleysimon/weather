@@ -5,6 +5,7 @@ import com.crowleysimon.weather.network.RadarSource
 import com.crowleysimon.weather.network.TileSource
 import com.crowleysimon.weather.work.ForecastRefresher
 import com.crowleysimon.weather.work.OpenMeteoRefresher
+import com.crowleysimon.weather.work.RefreshResult
 import com.crowleysimon.weather.work.RefreshScheduler
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,14 +17,14 @@ class FakeRefresher(
     var refreshAllCalls = 0
     var lastRefreshedId: String? = null
 
-    override suspend fun refreshAll(): Boolean {
+    override suspend fun refreshAll(): RefreshResult {
         refreshAllCalls++
-        return result
+        return if (result) RefreshResult.SUCCESS else RefreshResult.TRANSIENT_FAILURE
     }
 
-    override suspend fun refreshOne(locationId: String): Boolean {
+    override suspend fun refreshOne(locationId: String): RefreshResult {
         lastRefreshedId = locationId
-        return result
+        return if (result) RefreshResult.SUCCESS else RefreshResult.TRANSIENT_FAILURE
     }
 }
 
@@ -45,14 +46,14 @@ class TestRefresher @Inject constructor(
     var lastRefreshedId: String? = null
     var forcedFailure = false
 
-    override suspend fun refreshAll(): Boolean {
+    override suspend fun refreshAll(): RefreshResult {
         refreshAllCalls++
-        return !forcedFailure && delegate.refreshAll()
+        return if (forcedFailure) RefreshResult.TRANSIENT_FAILURE else delegate.refreshAll()
     }
 
-    override suspend fun refreshOne(locationId: String): Boolean {
+    override suspend fun refreshOne(locationId: String): RefreshResult {
         lastRefreshedId = locationId
-        return !forcedFailure && delegate.refreshOne(locationId)
+        return if (forcedFailure) RefreshResult.TRANSIENT_FAILURE else delegate.refreshOne(locationId)
     }
 }
 

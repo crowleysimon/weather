@@ -104,7 +104,7 @@ private fun DayRow(day: DailyEntity, zone: ZoneId, isToday: Boolean) {
             Text(
                 text = stringResource(
                     R.string.week_row_bottom,
-                    day.precipProbabilityMaxPct,
+                    Formatters.percent(day.precipProbabilityMaxPct),
                     Formatters.millimetres(day.precipMm),
                     condition,
                 ),

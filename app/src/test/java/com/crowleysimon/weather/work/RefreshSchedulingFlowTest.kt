@@ -267,20 +267,9 @@ class RefreshSchedulingFlowTest {
         await("8.7°")
     }
 
-    /**
-     * What the production scheduler declares about the network — written down so it
-     * cannot change unnoticed.
-     *
-     * `requiredNetworkType` is `NetworkType.NOT_REQUIRED`, not `UNMETERED`: a refresh
-     * runs on whatever connection the device has, mobile data included. That is a
-     * deliberate reading of spec §8 (a forecast is a few kB, and a stale forecast is
-     * worse than a metered one), but it means "wifi only" is *not* a behaviour this
-     * app has — so it is asserted here as `NOT_REQUIRED` rather than left implied, and
-     * a future change to `UNMETERED` will fail this test loudly instead of quietly
-     * altering when the app uses the user's data allowance.
-     */
+    /** The production scheduler requires a usable connection, without restricting data to Wi-Fi. */
     @Test
-    fun the_scheduled_refresh_runs_on_any_connection() {
+    fun the_scheduled_refresh_requires_a_connection() {
         WorkManagerRefreshScheduler(context).schedule(3)
 
         val constraints = workManager
@@ -288,12 +277,7 @@ class RefreshSchedulingFlowTest {
             .get()
             .single()
             .constraints
-        assertEquals(
-            "production schedules an unconstrained refresh (spec §8); this test records " +
-                "that so wifi-only is never assumed to be a behaviour this app has",
-            NetworkType.NOT_REQUIRED,
-            constraints.requiredNetworkType,
-        )
+        assertEquals(NetworkType.CONNECTED, constraints.requiredNetworkType)
     }
 
     /**

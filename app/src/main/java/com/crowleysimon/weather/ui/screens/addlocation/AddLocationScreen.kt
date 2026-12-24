@@ -78,11 +78,17 @@ fun AddLocationScreen(
     LaunchedEffect(state.results.size) {
         selected = selected.coerceIn(0, state.results.lastIndex.coerceAtLeast(0))
     }
+    LaunchedEffect(state.saved) {
+        if (state.saved) {
+            viewModel.consumeSaveSuccess()
+            onClose()
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { controller.hardwareShortcutsEnabled = true }
     }
 
-    val selectable = !state.capReached
+    val selectable = !state.capReached && !state.saving
     val canSave = selectable && state.results.isNotEmpty()
     // OK is Back only where nothing can ever be saved: an empty query or the
     // location cap. While a corrected query's results are still in flight the
@@ -93,10 +99,7 @@ fun AddLocationScreen(
     // so OK can rerun it instead of leaving the keypad with nothing to do.
     val retryable = state.error && state.query.isNotBlank()
     val save: (GeoResult) -> Unit = { result ->
-        if (selectable) {
-            viewModel.save(result)
-            onClose()
-        }
+        if (selectable) viewModel.save(result)
     }
     // The one OK action behind both the hardware key and the IME's editor action.
     // A soft keyboard can consume the D-pad's OK and turn it into its own action
@@ -170,8 +173,13 @@ fun AddLocationScreen(
                     }
                 },
         )
-        if (state.searching) {
+        if (state.saving) {
+            StatusLine(stringResource(R.string.add_location_updating))
+        } else if (state.searching) {
             StatusLine(stringResource(R.string.add_location_searching))
+        }
+        if (state.saveFailed) {
+            StatusLine(stringResource(R.string.add_location_save_failed), error = true)
         }
         if (state.capReached) {
             // Under the field, before the results: below the list it was squeezed

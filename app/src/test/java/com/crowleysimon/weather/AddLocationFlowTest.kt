@@ -670,6 +670,7 @@ class AddLocationFlowTest {
     fun a_saved_location_drives_a_real_forecast_read_on_home() {
         openAddLocationFromHome()
         server.enqueue(realGeocodeFixture())
+        server.enqueue(realForecastFixture())
         type("wollongong")
         await(firstResult)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -680,6 +681,9 @@ class AddLocationFlowTest {
         }
         val savedId = runBlocking { locations.allActive().single().id }
         assertEquals(savedId, refresher.lastRefreshedId)
+        // lastRefreshedId records request admission, not its settled Room write.
+        // Success closes Add location only after that refresh has completed.
+        await("1 Today")
 
         // 2. A forecast for that same id makes Home read it out of the real Room.
         runBlocking { forecasts.saveSample(locations.get(savedId)!!) }

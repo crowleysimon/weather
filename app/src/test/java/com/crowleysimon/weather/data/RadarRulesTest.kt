@@ -61,12 +61,17 @@ class RadarRulesTest {
 
     @Test
     fun frames_within_budget_caps_at_the_rate_limit_headroom() {
-        // 13 frames × 12 tiles + 12 osm = 168 requests: only 6 frames fit 90
-        assertEquals(6, RadarRules.framesWithinBudget(availableFrames = 13, tilesPerFrame = 12, osmTiles = 12))
-        // A small grid fits the whole 2 h loop
-        assertEquals(13, RadarRules.framesWithinBudget(availableFrames = 13, tilesPerFrame = 6, osmTiles = 6))
-        // Never zero when frames exist, never more than available
-        assertEquals(1, RadarRules.framesWithinBudget(availableFrames = 13, tilesPerFrame = 500, osmTiles = 500))
+        // 13 frames × 12 tiles + 12 OSM = 168 requests: six frames fit 90.
+        // Use the 128 px decode here so this test isolates the request cap.
+        assertEquals(6, RadarRules.framesWithinBudget(
+            availableFrames = 13, tilesPerFrame = 12, osmTiles = 12, decodedTileBytes = 128L * 128 * 4,
+        ))
+        // A small grid fits the whole 2 h loop under both bounds.
+        assertEquals(13, RadarRules.framesWithinBudget(
+            availableFrames = 13, tilesPerFrame = 6, osmTiles = 6, decodedTileBytes = 128L * 128 * 4,
+        ))
+        // Never fetch a grid that cannot fit either resource budget.
+        assertEquals(0, RadarRules.framesWithinBudget(availableFrames = 13, tilesPerFrame = 500, osmTiles = 500))
         assertEquals(0, RadarRules.framesWithinBudget(availableFrames = 0, tilesPerFrame = 6, osmTiles = 6))
     }
 

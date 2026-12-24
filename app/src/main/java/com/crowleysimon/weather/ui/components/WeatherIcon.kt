@@ -20,7 +20,7 @@ const val WEATHER_ICON_TAG = "weather-icon"
 @Composable
 fun WeatherIcon(
     code: Int,
-    isDay: Boolean,
+    isDay: Boolean?,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {

@@ -10,8 +10,8 @@ import java.io.IOException
 
 /**
  * The periodic background refresh. One unique work per app
- * ([WorkManagerRefreshScheduler.REFRESH_WORK_NAME]); failure maps to a retry with
- * WorkManager's exponential backoff.
+ * ([WorkManagerRefreshScheduler.REFRESH_WORK_NAME]); only transient failures retry,
+ * with exponential backoff and a bounded attempt count.
  */
 @HiltWorker
 class RefreshWorker @AssistedInject constructor(
@@ -20,8 +20,20 @@ class RefreshWorker @AssistedInject constructor(
     private val refresher: ForecastRefresher,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (refresher.refreshAll()) Result.success() else Result.retry()
+        when (refresher.refreshAll()) {
+            RefreshResult.SUCCESS -> Result.success()
+            RefreshResult.PERMANENT_FAILURE -> Result.failure()
+            RefreshResult.TRANSIENT_FAILURE -> if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+                Result.failure()
+            } else {
+                Result.retry()
+            }
+        }
     } catch (_: IOException) {
-        Result.retry()
+        if (runAttemptCount >= MAX_RETRY_ATTEMPTS) Result.failure() else Result.retry()
+    }
+
+    companion object {
+        internal const val MAX_RETRY_ATTEMPTS = 4
     }
 }

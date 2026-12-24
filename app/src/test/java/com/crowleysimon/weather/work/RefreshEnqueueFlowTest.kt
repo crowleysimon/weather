@@ -227,16 +227,11 @@ class RefreshEnqueueFlowTest {
 
     /** W08: the real enqueue's constraint, recorded so it cannot drift silently. */
     @Test
-    fun the_scheduled_refresh_runs_on_any_connection() {
+    fun the_scheduled_refresh_requires_a_connection() {
         val info = awaitUniqueRefreshWork("the cold-launch schedule") {
             it.periodicityInfo != null
         }
 
-        assertEquals(
-            "production schedules an unconstrained refresh (spec §8); this test records " +
-                "that so wifi-only is never assumed to be a behaviour this app has",
-            NetworkType.NOT_REQUIRED,
-            info.constraints.requiredNetworkType,
-        )
+        assertEquals(NetworkType.CONNECTED, info.constraints.requiredNetworkType)
     }
 }

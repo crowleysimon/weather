@@ -73,7 +73,7 @@ class AddLocationViewModelTest {
         database.close()
     }
 
-    private fun viewModel() = AddLocationViewModel(
+    private fun viewModel(refreshState: RefreshState = RefreshState(refresher)) = AddLocationViewModel(
         places = PlaceSearch { query ->
             searchCalls++
             if (failNext) throw IOException("no network")
@@ -81,7 +81,7 @@ class AddLocationViewModelTest {
         },
         locations = locations,
         settings = settings,
-        refreshState = RefreshState(refresher),
+        refreshState = refreshState,
     )
 
     @Test
@@ -229,6 +229,51 @@ class AddLocationViewModelTest {
         assertEquals(listOf(existingId), saved.map { it.id })
         assertEquals(existingId, settings.activeLocationId.first())
         assertEquals("the existing row must be refreshed", existingId, refresher.lastRefreshedId)
+    }
+
+    @Test
+    fun a_failed_initial_fetch_does_not_complete_the_save() = runTest {
+        refresher.result = false
+        val vm = viewModel()
+        vm.save(results[0]).join()
+        runCurrent()
+        assertFalse(vm.state.first().saved)
+        assertTrue("save failed: ${vm.state.value}", vm.state.first().saveFailed)
+        assertFalse(vm.state.first().saving)
+        assertEquals(results[0].name, locations.get(requireNotNull(settings.activeLocationId.first()))!!.name)
+    }
+
+    @Test
+    fun a_save_while_busy_waits_then_completes_its_targeted_fetch() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        val state = RefreshState(object : com.crowleysimon.weather.work.ForecastRefresher {
+            override suspend fun refreshAll() = com.crowleysimon.weather.work.RefreshResult.SUCCESS
+            override suspend fun refreshOne(locationId: String): com.crowleysimon.weather.work.RefreshResult {
+                calls += locationId
+                if (calls.size == 1) gate.await()
+                return if (calls.size == 1) {
+                    com.crowleysimon.weather.work.RefreshResult.SUCCESS
+                } else {
+                    com.crowleysimon.weather.work.RefreshResult.TRANSIENT_FAILURE
+                }
+            }
+        })
+        val vm = viewModel(state)
+        val first = vm.save(results[0])
+        runCurrent()
+        val second = vm.save(results[1])
+        runCurrent()
+        assertTrue(vm.state.first().saving)
+        assertFalse(vm.state.first().saved)
+        gate.complete(Unit)
+        first.join(); second.join()
+        runCurrent()
+        assertEquals(2, calls.size)
+        assertFalse("queued save state: ${vm.state.value}", vm.state.first().saved)
+        assertTrue(vm.state.first().saveFailed)
+        assertFalse(vm.state.first().saving)
+        assertFalse(second.isCancelled)
     }
 
     @Test
