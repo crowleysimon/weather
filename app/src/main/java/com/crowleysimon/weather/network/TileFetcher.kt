@@ -2,8 +2,13 @@ package com.crowleysimon.weather.network
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,10 +21,20 @@ class TileFetcher(
     private val cacheDir: File,
     private val capBytes: Long = DEFAULT_CAP_BYTES,
     private val now: () -> Long = { System.currentTimeMillis() },
+    // Unit tests hold callers after joining a key flight; never held under either lock.
+    internal val afterAdmission: suspend () -> Unit = {},
 ) : TileSource {
     private val mutex = Mutex()
+    private val keyFlights = mutableMapOf<String, KeyFlight>()
+    private var cacheGeneration = 0L
     private var lastAccessTimestamp = 0L
     private var accessClockInitialized = false
+
+    /** Reference counting lets the last waiter retire exactly the lock it shared. */
+    private class KeyFlight {
+        val mutex = Mutex()
+        var callers = 0
+    }
 
     /** Wall-clock ties, process restarts, or regressions must never lose access order. */
     private fun touch(file: File) {
@@ -35,37 +50,87 @@ class TileFetcher(
 
     override suspend fun fetch(url: String): ByteArray? = withContext(Dispatchers.IO) {
         val file = cacheDir.resolve(cacheKey(url))
-        mutex.withLock {
-            if (file.isFile && file.length() > MAX_TILE_BYTES) {
-                file.delete()
-                accessFile(file).delete()
-            }
-            if (file.isFile && file.length() > 0) {
-                return@withContext runCatching {
-                    file.readBytes().also { touch(file) }
-                }.getOrNull()
-            }
+        val flight = mutex.withLock {
+            keyFlights.getOrPut(file.name) { KeyFlight() }.also { it.callers++ }
         }
-        val bytes = download(url) ?: return@withContext null
-        mutex.withLock {
-            runCatching {
-                cacheDir.mkdirs()
-                val temp = File(cacheDir, "${file.name}.part")
-                temp.writeBytes(bytes)
-                if (!temp.renameTo(file)) {
-                    temp.copyTo(file, overwrite = true)
-                    temp.delete()
+        try {
+            afterAdmission()
+            flight.mutex.withLock {
+                mutex.withLock { readCached(file) }?.let { return@withLock it }
+                val generation = mutex.withLock { cacheGeneration }
+                val bytes = download(url) ?: return@withLock null
+                mutex.withLock {
+                    // clear() must not be followed by an old download repopulating the cache.
+                    if (generation == cacheGeneration && readCached(file) == null) {
+                        publish(file, bytes)
+                    }
                 }
-                touch(file)
-                trim()
+                bytes
+            }
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    flight.callers--
+                    if (flight.callers == 0) keyFlights.remove(file.name, flight)
+                }
             }
         }
-        bytes
     }
 
     override suspend fun clearCache() {
         withContext(Dispatchers.IO) {
-            mutex.withLock { cacheDir.listFiles()?.forEach { it.delete() } }
+            mutex.withLock {
+                cacheGeneration++
+                cacheDir.listFiles()?.forEach { it.delete() }
+            }
+        }
+    }
+
+    /** Run with the cache mutex: never return or publish an empty/truncated placeholder. */
+    private fun readCached(file: File): ByteArray? {
+        if (!file.isFile) {
+            return null
+        }
+        if (file.length() <= 0L || file.length() > MAX_TILE_BYTES) {
+            file.delete()
+            accessFile(file).delete()
+            return null
+        }
+        return try {
+            file.readBytes().also { touch(file) }
+        } catch (_: IOException) {
+            file.delete()
+            accessFile(file).delete()
+            null
+        }
+    }
+
+    /** A failed write or publish leaves no destination; only this call's temp is removed. */
+    private fun publish(file: File, bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        cacheDir.mkdirs()
+        val temp = File(cacheDir, "${file.name}.${UUID.randomUUID()}.part")
+        try {
+            temp.outputStream().buffered().use { output ->
+                output.write(bytes)
+                output.flush()
+            }
+            if (!temp.isFile || temp.length() != bytes.size.toLong()) {
+                throw IOException("Tile temp write is incomplete")
+            }
+            TileCacheFilePublisher.publish(temp, file)
+            if (!file.isFile || file.length() != bytes.size.toLong()) {
+                file.delete()
+                accessFile(file).delete()
+                return
+            }
+            touch(file)
+            trim()
+        } catch (_: IOException) {
+            file.delete()
+            accessFile(file).delete()
+        } finally {
+            temp.delete()
         }
     }
 
@@ -110,5 +175,34 @@ class TileFetcher(
 
         fun cacheKey(url: String): String = MessageDigest.getInstance("SHA-256")
             .digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}
+
+internal object TileCacheFilePublisher {
+    /**
+     * API-34-compatible NIO gives replacement atomicity. The rename fallback also replaces
+     * the complete file; unlike copyTo(final), neither exposes a partially copied payload.
+     */
+    @Volatile
+    var forceRenameFallback: Boolean = false
+
+    @Throws(IOException::class)
+    fun publish(source: File, target: File) {
+        if (!forceRenameFallback) {
+            try {
+                Files.move(
+                    source.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+                return
+            } catch (_: AtomicMoveNotSupportedException) {
+                // The ordinary move retains source-directory atomic rename where available.
+            }
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } else if (!source.renameTo(target)) {
+            throw IOException("Unable to publish complete tile payload")
+        }
     }
 }
