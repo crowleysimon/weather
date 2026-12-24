@@ -552,6 +552,8 @@ class HomeScreenTest {
             emit(emptyList<DailyEntity>())
         }
 
+        override suspend fun isActiveLocation(locationId: String): Boolean = true
+
         override suspend fun putCurrent(current: CurrentEntity) = Unit
 
         override suspend fun putHourly(rows: List<HourlyEntity>) = Unit
@@ -559,6 +561,8 @@ class HomeScreenTest {
         override suspend fun putDaily(rows: List<DailyEntity>) = Unit
 
         override suspend fun pruneHourly(locationId: String, beforeMs: Long) = Unit
+
+        override suspend fun pruneHourlyFrom(locationId: String, fromMs: Long) = Unit
 
         override suspend fun pruneDaily(locationId: String, beforeMs: Long) = Unit
 

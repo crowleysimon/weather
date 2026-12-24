@@ -1,7 +1,10 @@
 package com.crowleysimon.weather.work
 
 import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,7 +20,10 @@ class WorkManagerRefreshScheduler @Inject constructor(
         val request = PeriodicWorkRequestBuilder<RefreshWorker>(
             intervalHours.coerceAtLeast(1).toLong(),
             TimeUnit.HOURS,
-        ).build()
+        )
+            .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+            .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             REFRESH_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,

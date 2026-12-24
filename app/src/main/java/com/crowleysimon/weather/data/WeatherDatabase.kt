@@ -18,7 +18,7 @@ abstract class WeatherDatabase : RoomDatabase() {
     abstract fun forecastDao(): ForecastDao
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         const val NAME = "weather.db"
     }
 }

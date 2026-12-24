@@ -3,6 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="com.crowleysimon.family.permission.READ_STATUS" />
+    <permission
+        android:name="com.crowleysimon.family.permission.READ_STATUS"
+        android:protectionLevel="signature" />
 
     <application
         android:name=".WeatherApplication"
@@ -48,6 +52,7 @@
         <provider
             android:name=".status.WeatherStatusProvider"
             android:authorities="com.crowleysimon.weather.status"
+            android:readPermission="com.crowleysimon.family.permission.READ_STATUS"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 

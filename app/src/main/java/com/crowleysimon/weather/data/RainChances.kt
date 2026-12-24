@@ -28,7 +28,8 @@ object RainChances {
             ?.precipProbabilityMaxPct
         val next3DaysPct = daily
             .filter { it.dateEpochMs in tomorrowStart until windowEnd }
-            .maxOfOrNull { it.precipProbabilityMaxPct }
+            .mapNotNull { it.precipProbabilityMaxPct }
+            .maxOrNull()
 
         return Projection(todayPct, next3DaysPct)
     }

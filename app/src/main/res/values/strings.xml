@@ -76,11 +76,11 @@
     <string name="home_no_location">No saved location</string>
     <string name="home_add_prompt">Press OK to add one</string>
     <string name="today_empty">No hours to show</string>
-    <string name="today_row">%1$s · %2$s · %3$s · %4$d%%</string>
+    <string name="today_row">%1$s · %2$s · %3$s · %4$s</string>
     <string name="week_empty">No forecast yet</string>
     <string name="week_today">Today</string>
     <string name="week_row_top">%1$s · %2$s</string>
-    <string name="week_row_bottom">%1$d%% · %2$s · %3$s</string>
+    <string name="week_row_bottom">%1$s · %2$s · %3$s</string>
     <string name="radar_empty">No radar frames</string>
     <string name="radar_loading">Loading radar…</string>
     <string name="radar_error">Radar unavailable</string>
@@ -92,10 +92,12 @@
     <string name="locations_cap_hint">Delete one to add another</string>
     <string name="add_location_hint">Search for an Australian place</string>
     <string name="add_location_searching">Searching…</string>
+    <string name="add_location_updating">Updating forecast…</string>
     <string name="add_location_none">No places found</string>
     <string name="add_location_error">Search failed</string>
     <string name="add_location_cap">Location limit reached (%1$d)</string>
     <string name="add_location_saved">Saved</string>
+    <string name="add_location_save_failed">Saved, but initial forecast failed</string>
 
     <!-- Home status and current conditions -->
     <string name="home_refreshing">Updating…</string>
@@ -169,6 +171,7 @@
     <string name="format_temp_range">%1$d°/%2$d°</string>
     <string name="format_wind_speed">%1$d km/h</string>
     <string name="format_millimetres">%1$.1f mm</string>
+    <string name="format_percent_value">%1$d%%</string>
     <string name="format_value_missing">–</string>
 
     <!-- Compass points (16-point) -->

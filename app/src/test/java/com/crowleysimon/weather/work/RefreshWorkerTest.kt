@@ -61,8 +61,8 @@ class RefreshWorkerTest {
     @Test
     fun throwing_refresh_is_retry_not_crash() = runTest {
         val throwing = object : ForecastRefresher {
-            override suspend fun refreshAll(): Boolean = throw IOException("network down")
-            override suspend fun refreshOne(locationId: String): Boolean = throw IOException("network down")
+            override suspend fun refreshAll(): RefreshResult = throw IOException("network down")
+            override suspend fun refreshOne(locationId: String): RefreshResult = throw IOException("network down")
         }
         val worker = TestListenableWorkerBuilder<RefreshWorker>(context)
             .setWorkerFactory(FakeFactory(throwing))

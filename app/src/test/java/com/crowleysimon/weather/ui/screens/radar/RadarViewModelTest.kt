@@ -154,18 +154,25 @@ class RadarViewModelTest {
 
     @Test
     fun request_budget_trims_the_frame_list_to_the_most_recent_frames() = runTest {
-        seedActiveLocation()
         val tiles = FakeTiles(onePixelPng)
         val twentyFive = (1L..25L).map { it * 600L }
         val vm = viewModel(RadarSource { maps(*twentyFive.toLongArray()) }, tiles)
+        // Establish the viewport before activating the place; otherwise the
+        // unconfined initial load completes against the 480 × 640 fallback.
+        vm.onCanvasSize(16, 16)
+        seedActiveLocation()
 
-        val state = vm.state.first { it.status == RadarStatus.READY && it.frames.size == 19 }
-
-        // Wollongong's viewport at the default rung covers 4 tiles/frame + 12 osm →
-        // (90 − 12) / 4 = 19 frames fit the budget.
-        assertEquals(19, state.frames.size)
-        // the most recent frames are kept, still in oldest → newest playback order
-        assertEquals(twentyFive.takeLast(19), state.frames.map { it.timeSec })
+        vm.state.first { it.status == RadarStatus.READY && !it.tilesLoading }
+        val expected = RadarRules.framesWithinBudget(
+            availableFrames = 25,
+            // A 16 px viewport at the default rung has one 512 px rain tile.
+            tilesPerFrame = 1,
+            osmTiles = 6,
+        )
+        // Native 512 px radar bitmaps cap the loop before the request ceiling.
+        assertEquals(23, expected)
+        assertEquals(expected, vm.state.value.frames.size)
+        assertEquals(twentyFive.takeLast(expected), vm.state.value.frames.map { it.timeSec })
     }
 
     @Test
@@ -351,7 +358,7 @@ class RadarViewModelTest {
         assertEquals(RadarRules.DEFAULT_ZOOM_STEP, after.zoomStep)
         assertEquals(RadarStatus.READY, after.status)
         assertFalse("no stuck loading chip", after.tilesLoading)
-        assertTrue("frames must not be replaced", after.frames === before.frames)
+        assertTrue("the visible frame must survive a failed zoom", after.currentFrame === before.currentFrame)
     }
 
     @Test

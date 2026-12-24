@@ -13,11 +13,11 @@ data class CurrentEntity(
     val humidityPct: Int,
     val windKph: Double,
     val windDirectionDeg: Int,
-    val precipMm: Double,
+    val precipMm: Double?,
     val weatherCode: Int,
     val observedAt: Long,
     val updatedAt: Long,
-    @ColumnInfo(defaultValue = "1") val isDay: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val isDay: Boolean? = true,
 )
 
 /** Hour-start epoch millis in UTC; rendered in the location's timezone. */
@@ -29,10 +29,10 @@ data class HourlyEntity(
     val locationId: String,
     val startEpochMs: Long,
     val temperatureC: Double,
-    val precipMm: Double,
-    val precipProbabilityPct: Int,
+    val precipMm: Double?,
+    val precipProbabilityPct: Int?,
     val weatherCode: Int,
-    @ColumnInfo(defaultValue = "1") val isDay: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val isDay: Boolean? = true,
 )
 
 /** Local-day-start epoch millis; LIMIT 7 at read time. */
@@ -45,7 +45,7 @@ data class DailyEntity(
     val dateEpochMs: Long,
     val tempMinC: Double,
     val tempMaxC: Double,
-    val precipMm: Double,
-    val precipProbabilityMaxPct: Int,
+    val precipMm: Double?,
+    val precipProbabilityMaxPct: Int?,
     val weatherCode: Int,
 )

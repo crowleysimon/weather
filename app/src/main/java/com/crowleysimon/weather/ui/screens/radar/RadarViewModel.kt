@@ -1,6 +1,6 @@
 package com.crowleysimon.weather.ui.screens.radar
 
-import android.graphics.BitmapFactory
+import com.crowleysimon.weather.network.TileBitmapDecoder
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
@@ -20,6 +20,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -73,6 +75,7 @@ class RadarViewModel @Inject constructor(
     /** Metadata for refetches: the frame list and host stay fixed while zooming. */
     private var loadedMaps: RadarMaps? = null
     private var frameSpecs: List<RadarFrame> = emptyList()
+    private var requestsMade = 0
 
     /** The step a refetch is targeting, so rapid keypresses chain instead of stalling. */
     private var pendingZoomStep: Int? = null
@@ -152,7 +155,7 @@ class RadarViewModel @Inject constructor(
         if (current.status != RadarStatus.READY) return
         val location = lastLocation ?: return
         val maps = loadedMaps ?: return
-        if (frameSpecs.isEmpty()) return
+        if (maps.pastFrames.isEmpty()) return
         val from = pendingZoomStep ?: current.zoomStep
         val next = RadarRules.stepZoom(from, delta)
         if (next == from) return // already at this end of the ladder
@@ -169,10 +172,40 @@ class RadarViewModel @Inject constructor(
         val targetTimeSec = current.currentFrame?.timeSec
         pendingZoomStep = next
         mutations.value = mutations.value.copy(tilesLoading = true)
+        val retained = current.copy(
+            frames = listOfNotNull(current.currentFrame),
+            frameIndex = 0,
+            tilesLoading = true,
+        )
+        val remainingMemory = RadarRules.MAX_RESIDENT_BITMAP_BYTES - residentBytes(retained)
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            // A completed request belongs to the old viewport. Budget this complete
+            // target grid, rather than permanently denying later rungs after 90 calls.
+            requestsMade = 0
             val sets = visibleTileSets(location, next)
-            val osm = fetchBasemap(sets.basemap, next)
+            // Do not capture `current` in this coroutine: after publication only
+            // the visible frame remains reachable, so its siblings can be freed
+            // before the replacement grid is decoded.
+            mutations.value = retained
+            val frameCount = RadarRules.framesWithinBudget(
+                maps.pastFrames.size,
+                osmTiles = sets.basemap.size,
+                tilesPerFrame = sets.radar.size,
+                budget = RadarRules.REQUEST_BUDGET,
+                decodedTileBytes = radarTileBytes(next),
+                residentBitmapBudgetBytes = remainingMemory,
+            )
+            if (frameCount == 0) {
+                pendingZoomStep = null
+                mutations.value = mutations.value.copy(tilesLoading = false)
+                return@launch
+            }
+            val specs = maps.pastFrames.takeLast(frameCount)
+            // Do not destroy a working loop before its replacement paints. Publishing
+            // the first new frame releases the old loop and keeps the state bounded.
+            val osm = fetchBasemap(sets.basemap)
+            currentCoroutineContext().ensureActive()
 
             // Newest first here too: a zoom keypress is answered by the new
             // basemap and the newest frame, not by the whole loop. Each older
@@ -180,8 +213,10 @@ class RadarViewModel @Inject constructor(
             // timestamp that was on screen (or the nearest available frame).
             var frames: List<RadarFrameData> = emptyList()
             var painted = false
-            for (spec in frameSpecs.asReversed()) {
+            for (spec in specs.asReversed()) {
+                currentCoroutineContext().ensureActive()
                 val frame = fetchFrame(maps, spec, sets.radar, next)
+                currentCoroutineContext().ensureActive()
                 frames = listOf(frame) + frames
                 if (!painted) {
                     // An empty overlay paints nothing; wait for a frame with tiles.
@@ -201,12 +236,18 @@ class RadarViewModel @Inject constructor(
                     )
                 }
             }
+            if (painted) frameSpecs = specs
+            mutations.value = mutations.value.copy(tilesLoading = false)
             pendingZoomStep = null
-            if (!painted) {
-                mutations.value = mutations.value.copy(tilesLoading = false)
-            }
         }
     }
+
+    private fun radarTileBytes(zoomStep: Int): Long =
+        if (zoomStep > 0) RadarRules.MAX_DECODED_TILE_BYTES else RadarRules.DEFAULT_MEMORY_TILE_BYTES
+
+    private fun residentBytes(state: RadarUiState): Long =
+        state.osmTiles.size * RadarRules.DEFAULT_MEMORY_TILE_BYTES +
+            state.frames.sumOf { it.tiles.size.toLong() } * radarTileBytes(state.zoomStep)
 
     /**
      * Index of the frame whose timestamp matches [targetTimeSec] in [frames], or,
@@ -242,9 +283,13 @@ class RadarViewModel @Inject constructor(
         loadJob?.cancel()
         lastLocation = location
         if (location == null) {
+            loadedMaps = null
+            frameSpecs = emptyList()
+            requestsMade = 0
             mutations.value = RadarUiState(status = RadarStatus.NO_LOCATION)
             return
         }
+        requestsMade = 0
         loadJob = viewModelScope.launch {
             mutations.value = RadarUiState(
                 status = RadarStatus.LOADING,
@@ -263,6 +308,7 @@ class RadarViewModel @Inject constructor(
                 )
                 return@launch
             }
+            currentCoroutineContext().ensureActive()
             if (maps.pastFrames.isEmpty()) {
                 mutations.value = RadarUiState(
                     status = RadarStatus.NO_FRAMES,
@@ -284,9 +330,19 @@ class RadarViewModel @Inject constructor(
                 availableFrames = maps.pastFrames.size,
                 tilesPerFrame = sets.radar.size,
                 osmTiles = sets.basemap.size,
+                decodedTileBytes = radarTileBytes(step),
+                budget = RadarRules.REQUEST_BUDGET - requestsMade,
             )
+            if (frameCount == 0) {
+                mutations.value = RadarUiState(
+                    status = RadarStatus.ERROR,
+                    locationName = location.name,
+                    timezone = location.timezone,
+                )
+                return@launch
+            }
             val specs = maps.pastFrames.takeLast(frameCount)
-            val osm = fetchBasemap(sets.basemap, step)
+            val osm = fetchBasemap(sets.basemap)
             loadedMaps = maps
             frameSpecs = specs
             pendingZoomStep = null
@@ -299,12 +355,16 @@ class RadarViewModel @Inject constructor(
             var frames: List<RadarFrameData> = emptyList()
             var painted = false
             for (spec in specs.asReversed()) {
+                currentCoroutineContext().ensureActive()
                 val frame = fetchFrame(maps, spec, sets.radar, step)
+                currentCoroutineContext().ensureActive()
                 frames = listOf(frame) + frames
                 if (!painted) {
                     // An empty overlay paints nothing; wait for a frame with tiles.
                     if (frame.tiles.isEmpty()) continue
-                    mutations.value = readyState(location, step, frames, osm, frameIndex = 0)
+                    mutations.value = readyState(location, step, frames, osm, frameIndex = 0).copy(
+                        tilesLoading = specs.size > 1,
+                    )
                     painted = true
                 } else {
                     mutations.value = mutations.value.copy(
@@ -319,6 +379,8 @@ class RadarViewModel @Inject constructor(
                     locationName = location.name,
                     timezone = location.timezone,
                 )
+            } else {
+                mutations.value = mutations.value.copy(tilesLoading = false)
             }
         }
     }
@@ -378,12 +440,17 @@ class RadarViewModel @Inject constructor(
 
     private suspend fun fetchBasemap(
         coords: List<RadarRules.TileCoord>,
-        zoomStep: Int,
-    ): Map<RadarRules.TileCoord, ImageBitmap> = coords.mapNotNull { tile ->
-        tiles.fetch(RadarRules.osmTileUrl(tile))
-            ?.decodeAt(zoomStep, sourcePx = RadarRules.TILE_PX)
-            ?.let { tile to it }
-    }.toMap()
+    ): Map<RadarRules.TileCoord, ImageBitmap> {
+        val decoded = mutableMapOf<RadarRules.TileCoord, ImageBitmap>()
+        for (tile in coords) {
+            currentCoroutineContext().ensureActive()
+            requestsMade++
+            val bytes = tiles.fetch(RadarRules.osmTileUrl(tile))
+            currentCoroutineContext().ensureActive()
+            TileBitmapDecoder.decode(bytes ?: continue, 128)?.asImageBitmap()?.let { decoded[tile] = it }
+        }
+        return decoded
+    }
 
     private suspend fun fetchFrame(
         maps: RadarMaps,
@@ -391,18 +458,22 @@ class RadarViewModel @Inject constructor(
         radarTiles: List<RadarRules.TileCoord>,
         zoomStep: Int,
     ): RadarFrameData {
-        val frameTiles = radarTiles.mapNotNull { tile ->
-            tiles.fetch(
+        val decoded = mutableMapOf<RadarRules.TileCoord, ImageBitmap>()
+        for (tile in radarTiles) {
+            currentCoroutineContext().ensureActive()
+            requestsMade++
+            val bytes = tiles.fetch(
                 RadarRules.rainViewerTileUrl(
                     host = maps.host,
                     framePath = spec.path,
                     tile = tile,
                     sizePx = RadarRules.radarTilePx(zoomStep),
                 ),
-            )?.decodeAt(zoomStep, sourcePx = RadarRules.radarTilePx(zoomStep))
-                ?.let { tile to it }
-        }.toMap()
-        return RadarFrameData(timeSec = spec.timeSec, tiles = frameTiles)
+            )
+            currentCoroutineContext().ensureActive()
+            bytes?.decodeAt(zoomStep, sourcePx = RadarRules.radarTilePx(zoomStep))?.let { decoded[tile] = it }
+        }
+        return RadarFrameData(timeSec = spec.timeSec, tiles = decoded)
     }
 
     /**
@@ -416,18 +487,8 @@ class RadarViewModel @Inject constructor(
      * before pushing the density or the ladder any further.
      */
     private fun ByteArray.decodeAt(zoomStep: Int, sourcePx: Int): ImageBitmap? =
-        decode(maxPx = if (zoomStep > 0) sourcePx else MAX_DECODED_TILE_PX)
-
-    private fun ByteArray.decode(maxPx: Int = MAX_DECODED_TILE_PX): ImageBitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(this, 0, size, bounds)
-        var sample = 1
-        while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) {
-            sample *= 2
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(this, 0, size, options)?.asImageBitmap()
-    }
+        TileBitmapDecoder.decode(this, if (zoomStep > 0) sourcePx else MAX_DECODED_TILE_PX)
+            ?.asImageBitmap()
 
     companion object {
         const val VIEWPORT_WIDTH_PX = 480

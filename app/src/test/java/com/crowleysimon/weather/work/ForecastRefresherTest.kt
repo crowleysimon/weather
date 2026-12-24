@@ -120,7 +120,7 @@ class ForecastRefresherTest {
         val first = addLocation("Wollongong", -34.0)
         val second = addLocation("Canberra", -35.0)
 
-        assertTrue(refresher.refreshAll())
+        assertTrue(refresher.refreshAll().succeeded)
 
         assertEquals(listOf(-34.0, -35.0), source.calls.map { it.latitude })
         assertEquals(listOf("Australia/Sydney", "Australia/Sydney"), source.calls.map { it.timezone })
@@ -134,7 +134,7 @@ class ForecastRefresherTest {
         val deleted = addLocation("Canberra", -35.0)
         locations.delete(deleted)
 
-        assertTrue(refresher.refreshAll())
+        assertTrue(refresher.refreshAll().succeeded)
 
         assertEquals(listOf(-34.0), source.calls.map { it.latitude })
         assertNull(forecasts.observeCurrent(deleted).first())
@@ -146,7 +146,7 @@ class ForecastRefresherTest {
         val failing = addLocation("Canberra", -35.0)
         source.failForLatitude = -35.0
 
-        assertFalse(refresher.refreshAll())
+        assertFalse(refresher.refreshAll().succeeded)
 
         assertEquals(2, source.calls.size)
         assertEquals(9.7, forecasts.observeCurrent(ok).first()!!.temperatureC, 0.001)
@@ -155,7 +155,7 @@ class ForecastRefresherTest {
 
     @Test
     fun empty_location_list_succeeds_without_calls() = runTest {
-        assertTrue(refresher.refreshAll())
+        assertTrue(refresher.refreshAll().succeeded)
         assertTrue(source.calls.isEmpty())
     }
 
@@ -164,7 +164,7 @@ class ForecastRefresherTest {
         val first = addLocation("Wollongong", -34.0)
         addLocation("Canberra", -35.0)
 
-        assertTrue(refresher.refreshOne(first))
+        assertTrue(refresher.refreshOne(first).succeeded)
 
         assertEquals(listOf(-34.0), source.calls.map { it.latitude })
         assertEquals(9.7, forecasts.observeCurrent(first).first()!!.temperatureC, 0.001)
@@ -175,7 +175,7 @@ class ForecastRefresherTest {
         val ok = addLocation("Wollongong", -34.0)
         source.failWith = IllegalStateException("malformed payload")
 
-        assertFalse(refresher.refreshAll())
+        assertFalse(refresher.refreshAll().succeeded)
 
         assertEquals(1, source.calls.size)
         assertNull(forecasts.observeCurrent(ok).first())
@@ -183,7 +183,7 @@ class ForecastRefresherTest {
 
     @Test
     fun refresh_one_with_missing_id_fails_without_calls() = runTest {
-        assertFalse(refresher.refreshOne("does-not-exist"))
+        assertTrue(!refresher.refreshOne("does-not-exist").succeeded)
         assertTrue(source.calls.isEmpty())
     }
 }
