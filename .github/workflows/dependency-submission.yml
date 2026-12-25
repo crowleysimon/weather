@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   submit-gradle:
+    # Fork pull requests cannot submit snapshots with their read-only token.
+    # Main pushes and same-repository pull requests still fail on real errors.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out app
