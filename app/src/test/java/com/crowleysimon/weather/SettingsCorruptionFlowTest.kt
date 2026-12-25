@@ -1,16 +1,12 @@
 package com.crowleysimon.weather
 
 import android.content.Context
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.TestSettingsBinding
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
+import com.crowleysimon.weather.testing.robots.settings.SettingsCorruptionRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -71,8 +67,12 @@ class SettingsCorruptionFlowTest {
         }
     }
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val screen = SettingsCorruptionRobot(activityRobot)
 
     private lateinit var corruptFile: File
 
@@ -84,18 +84,12 @@ class SettingsCorruptionFlowTest {
         hiltRule.inject()
         // Home must number Settings as row 5 for the key path below.
         runBlocking { locations.addSample() }
-        await("1 Today")
+        screen.await("1 Today")
     }
 
     @After
     fun tearDown() {
         TestSettingsBinding.file = null
-    }
-
-    private fun await(text: String) {
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
     }
 
     @Test
@@ -104,18 +98,11 @@ class SettingsCorruptionFlowTest {
         // itself is pinned; now prove the defaults came through the running activity.
 
         // Defaults load through the running activity's real store.
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_5)
-        composeRule.waitForIdle()
-        await("1 Refresh interval: 1 hour")
-        composeRule.onNodeWithText("1 Refresh interval: 1 hour").assertIsDisplayed()
+        screen.openSettingsWithDefaults()
 
         // The production handler replaced the corrupt bytes with the defaults it
         // served, so the store is healthy rather than throwing on every later read.
-        val deadline = System.nanoTime() + 10_000_000_000L
-        while (System.nanoTime() < deadline && corruptFile.readBytes().contentEquals(CORRUPT_BYTES)) {
-            composeRule.waitForIdle()
-            Thread.sleep(10)
-        }
+        screen.waitForRepair(corruptFile, CORRUPT_BYTES)
         assertFalse(
             "the production corruption handler must replace the corrupt file with defaults",
             corruptFile.readBytes().contentEquals(CORRUPT_BYTES),

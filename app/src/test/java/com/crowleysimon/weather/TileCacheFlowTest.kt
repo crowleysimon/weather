@@ -1,11 +1,6 @@
 package com.crowleysimon.weather
 
 import android.content.Context
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.NetworkModule
@@ -13,7 +8,8 @@ import com.crowleysimon.weather.di.TestTileSourceBinding
 import com.crowleysimon.weather.network.TileFetcher
 import com.crowleysimon.weather.network.TileSource
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
+import com.crowleysimon.weather.testing.robots.settings.TileCacheRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -53,8 +49,12 @@ class TileCacheFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val screen = TileCacheRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -79,7 +79,7 @@ class TileCacheFlowTest {
         cacheDir.resolve("cached-tile-a").writeBytes("a".toByteArray())
         cacheDir.resolve("cached-tile-b").writeBytes("bb".toByteArray())
         runBlocking { locations.addSample() }
-        await("1 Today")
+        screen.await("1 Today")
     }
 
     @After
@@ -87,36 +87,17 @@ class TileCacheFlowTest {
         TestTileSourceBinding.useProduction = false
     }
 
-    private fun await(text: String) {
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun clearing_the_tile_cache_from_settings_empties_the_real_disk_cache() {
-        press(KeyEvent.KEYCODE_5)
-        await("1 Refresh interval: 1 hour")
-        repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-        await("4 Clear tile cache")
-        composeRule.onNodeWithText("4 Clear tile cache").assertIsDisplayed()
+        screen.openClearCacheRow()
         assertTrue(
             "the test must start with cached tiles on disk, otherwise it proves nothing",
             cacheDir.listFiles()!!.isNotEmpty(),
         )
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        screen.clearCache()
 
-        val deadline = System.nanoTime() + 15_000_000_000L
-        while (System.nanoTime() < deadline && cacheDir.listFiles()?.isNotEmpty() == true) {
-            composeRule.waitForIdle()
-            Thread.sleep(10)
-        }
+        screen.waitUntilCacheEmpty(cacheDir)
         assertEquals(
             "OK on Clear tile cache must empty the real production cache directory",
             emptyList<String>(),

@@ -1,11 +1,6 @@
 package com.crowleysimon.weather
 
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.core.view.WindowCompat
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.settings.HintBarStyle
@@ -13,9 +8,8 @@ import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.settings.ThemeChoice
 import com.crowleysimon.weather.testing.FakeScheduler
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.assertHintBarHidden
-import com.crowleysimon.weather.testing.dispatchKey
-import com.crowleysimon.weather.testing.holdKey
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
+import com.crowleysimon.weather.testing.robots.settings.SettingsRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -57,8 +51,12 @@ class SettingsFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val screen = SettingsRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -72,14 +70,6 @@ class SettingsFlowTest {
     @Inject
     lateinit var scheduler: FakeScheduler
 
-    private val homeFirstRow = "1 Today"
-    private val intervalRow = "1 Refresh interval: 1 hour"
-    private val hintBarRow = "2 Hint bar: Default"
-    private val themeRow = "3 Theme: System"
-    private val clearCacheRow = "4 Clear tile cache"
-    /** The hint bar renders the key and the label as two nodes, so the label is the probe. */
-    private val changeHint = "Change"
-
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -87,58 +77,7 @@ class SettingsFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        await(homeFirstRow)
-    }
-
-    // ---------------------------------------------------------------- helpers
-
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    /**
-     * Home's fifth numbered row, which is Settings once a location is saved.
-     *
-     * Matched on a substring of the label so it also works when the interval row
-     * already reads a persisted value other than the default.
-     */
-    private fun openSettings() {
-        press(KeyEvent.KEYCODE_5)
-        await("Refresh interval:", substring = true)
-    }
-
-    private fun down(rows: Int) = repeat(rows) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-
-    /** The hint bar documents only non-obvious shortcuts: ◀▶ Change on adjustable rows, hidden otherwise. */
-    private fun assertHints(change: Boolean) {
-        composeRule.onNodeWithText("Close").assertDoesNotExist()
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
-        if (change) {
-            composeRule.onNodeWithText("◀▶").assertIsDisplayed()
-            composeRule.onNodeWithText("Change").assertIsDisplayed()
-        } else {
-            composeRule.assertHintBarHidden()
-            composeRule.onNodeWithText("Change").assertDoesNotExist()
-        }
-    }
-
-    private fun lightStatusIcons(): Boolean {
-        val activity = composeRule.activity
-        return WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            .isAppearanceLightStatusBars
+        screen.await(screen.homeFirstRow)
     }
 
     // ------------------------------------------------------- the refresh schedule
@@ -155,12 +94,12 @@ class SettingsFlowTest {
      */
     @Test
     fun changing_the_interval_row_reschedules_the_background_refresh() {
-        openSettings()
+        screen.openSettings()
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        await("1 Refresh interval: 3 hours")
-        composeRule.onNodeWithText("1 Refresh interval: 3 hours").assertIsDisplayed()
+        screen.await("1 Refresh interval: 3 hours")
+        screen.assertDisplayed("1 Refresh interval: 3 hours")
         assertEquals(3, runBlocking { settings.refreshIntervalHours.first() })
         assertEquals(
             "the activity must re-schedule with the new interval, got ${scheduler.scheduledHours}",
@@ -172,7 +111,7 @@ class SettingsFlowTest {
     /** The schedule the app starts with, from a cold DataStore, on launch. */
     @Test
     fun the_launch_schedules_the_default_interval() {
-        composeRule.waitUntil(timeoutMillis = 5_000) { scheduler.scheduledHours.isNotEmpty() }
+        screen.waitUntil(timeoutMillis = 5_000) { scheduler.scheduledHours.isNotEmpty() }
 
         assertEquals(1, runBlocking { settings.refreshIntervalHours.first() })
         assertEquals(1, scheduler.scheduledHours.last())
@@ -181,24 +120,24 @@ class SettingsFlowTest {
     /** The value cycles in both directions and wraps at both ends: 1 3 6 12. */
     @Test
     fun the_interval_row_cycles_in_both_directions() {
-        openSettings()
+        screen.openSettings()
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("1 Refresh interval: 3 hours")
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("1 Refresh interval: 6 hours")
-        press(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("1 Refresh interval: 3 hours")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("1 Refresh interval: 3 hours")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("1 Refresh interval: 6 hours")
+        screen.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        screen.await("1 Refresh interval: 3 hours")
         // Every step waits for the row to show the new value: the row is rendered from
         // the store, so a second press before the first write came back would read the
         // old value and step from the wrong rung.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("1 Refresh interval: 6 hours")
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("1 Refresh interval: 12 hours")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("1 Refresh interval: 6 hours")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("1 Refresh interval: 12 hours")
         // Past the end of the ladder, so it wraps to the start.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await(intervalRow)
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await(screen.intervalRow)
 
         assertEquals(1, runBlocking { settings.refreshIntervalHours.first() })
     }
@@ -213,33 +152,33 @@ class SettingsFlowTest {
      */
     @Test
     fun a_held_right_keeps_stepping_the_interval_value() {
-        openSettings()
+        screen.openSettings()
 
-        composeRule.activity.holdKey(
+        screen.holdKey(
             keyCode = KeyEvent.KEYCODE_DPAD_RIGHT,
             repeats = 1,
         ) { repeat ->
             // A handset draws a frame between repeats, and the row only advances once
             // the previous write has come back through the store — so the hold waits
             // for the first step, exactly as two real presses would be spaced.
-            if (repeat == 0) await("1 Refresh interval: 3 hours")
+            if (repeat == 0) screen.await("1 Refresh interval: 3 hours")
         }
 
-        await("1 Refresh interval: 6 hours")
+        screen.await("1 Refresh interval: 6 hours")
         assertEquals(6, runBlocking { settings.refreshIntervalHours.first() })
     }
 
     /** Left/Right on a row with no value to adjust must change nothing. */
     @Test
     fun left_and_right_on_an_action_row_change_nothing() {
-        openSettings()
-        down(3)
-        await(clearCacheRow)
+        screen.openSettings()
+        screen.down(3)
+        screen.await(screen.clearCacheRow)
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.press(KeyEvent.KEYCODE_DPAD_LEFT)
 
-        composeRule.onNodeWithText(clearCacheRow).assertIsDisplayed()
+        screen.assertDisplayed(screen.clearCacheRow)
         assertEquals(1, runBlocking { settings.refreshIntervalHours.first() })
         assertEquals(HintBarStyle.DEFAULT, runBlocking { settings.hintBarStyle.first() })
     }
@@ -247,37 +186,37 @@ class SettingsFlowTest {
     /** Each focused row advertises only the key that actually does something there. */
     @Test
     fun the_hint_bar_follows_the_focused_row() {
-        openSettings()
+        screen.openSettings()
 
         // Rows 1-3 adjust a value with OK.
-        assertHints(change = true)
-        down(1)
-        await(hintBarRow)
-        assertHints(change = true)
-        down(1)
-        await(themeRow)
-        assertHints(change = true)
+        screen.assertHints(change = true)
+        screen.down(1)
+        screen.await(screen.hintBarRow)
+        screen.assertHints(change = true)
+        screen.down(1)
+        screen.await(screen.themeRow)
+        screen.assertHints(change = true)
 
         // Rows 4-6 open an action; there is no value to change.
-        down(1)
-        await(clearCacheRow)
-        assertHints(change = false)
-        down(1)
-        await("5 About")
-        assertHints(change = false)
-        down(1)
-        await("6 Open-source licences")
-        assertHints(change = false)
+        screen.down(1)
+        screen.await(screen.clearCacheRow)
+        screen.assertHints(change = false)
+        screen.down(1)
+        screen.await("5 About")
+        screen.assertHints(change = false)
+        screen.down(1)
+        screen.await("6 Open-source licences")
+        screen.assertHints(change = false)
     }
 
     /** OK on an adjustable row changes its value, from the real D-pad into the store. */
     @Test
     fun ok_on_the_interval_row_advances_the_interval() {
-        openSettings()
+        screen.openSettings()
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        screen.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await("1 Refresh interval: 3 hours")
+        screen.await("1 Refresh interval: 3 hours")
         assertEquals(3, runBlocking { settings.refreshIntervalHours.first() })
         assertEquals(3, scheduler.scheduledHours.last())
     }
@@ -285,16 +224,16 @@ class SettingsFlowTest {
     /** Right on an action row still has no value to change and must stay inert. */
     @Test
     fun right_on_the_clear_cache_row_changes_nothing() {
-        openSettings()
-        down(3)
-        await(clearCacheRow)
+        screen.openSettings()
+        screen.down(3)
+        screen.await(screen.clearCacheRow)
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        composeRule.onNodeWithText(clearCacheRow).assertIsDisplayed()
+        screen.assertDisplayed(screen.clearCacheRow)
         assertEquals(1, runBlocking { settings.refreshIntervalHours.first() })
         assertEquals(HintBarStyle.DEFAULT, runBlocking { settings.hintBarStyle.first() })
-        assertHints(change = false)
+        screen.assertHints(change = false)
     }
 
     // --------------------------------------------------------------- the hint bar
@@ -308,44 +247,44 @@ class SettingsFlowTest {
      */
     @Test
     fun turning_the_hint_bar_off_removes_it_from_the_screen() {
-        openSettings()
-        down(1)
-        await(hintBarRow)
-        composeRule.onNodeWithText(changeHint).assertIsDisplayed()
+        screen.openSettings()
+        screen.down(1)
+        screen.await(screen.hintBarRow)
+        screen.assertDisplayed(screen.changeHint)
 
         // Default -> Compact -> Off, waiting for each step to come back through the
         // store before the next press reads it.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("2 Hint bar: Compact")
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("2 Hint bar: Compact")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        await("2 Hint bar: Off")
+        screen.await("2 Hint bar: Off")
         assertTrue(
             "the hint bar must be gone once the setting says Off",
-            !matches(changeHint),
+            !screen.matches(screen.changeHint),
         )
     }
 
     /** ...and it comes back, so Off is a reversible choice and not a one-way door. */
     @Test
     fun the_hint_bar_comes_back_when_the_setting_returns_to_default() {
-        openSettings()
-        down(1)
+        screen.openSettings()
+        screen.down(1)
         // Each step waits for the row to show it, because the next press reads the
         // value back out of the store: a second press that arrives before the first
         // write has landed would step from the same rung and never reach Off.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("2 Hint bar: Compact")
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("2 Hint bar: Off")
-        assertTrue("the hint bar must be gone", !matches(changeHint))
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("2 Hint bar: Compact")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("2 Hint bar: Off")
+        assertTrue("the hint bar must be gone", !screen.matches(screen.changeHint))
 
-        press(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("2 Hint bar: Compact")
-        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        screen.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        screen.await("2 Hint bar: Compact")
+        screen.press(KeyEvent.KEYCODE_DPAD_LEFT)
 
-        await(hintBarRow)
-        composeRule.onNodeWithText(changeHint).assertIsDisplayed()
+        screen.await(screen.hintBarRow)
+        screen.assertDisplayed(screen.changeHint)
     }
 
     // ----------------------------------------------------------------- the theme
@@ -361,34 +300,34 @@ class SettingsFlowTest {
     @Test
     @Config(qualifiers = "w360dp-h800dp-night")
     fun choosing_a_light_theme_on_a_dark_device_flips_the_status_bar_icons() {
-        openSettings()
-        down(2)
-        await(themeRow)
+        screen.openSettings()
+        screen.down(2)
+        screen.await(screen.themeRow)
         assertTrue(
             "with the app on System and the device dark, the icons start light",
-            !lightStatusIcons(),
+            !screen.lightStatusIcons(),
         )
 
         // System -> Light is the first step of the cycle.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        await("3 Theme: Light")
-        composeRule.waitUntil(timeoutMillis = 5_000) { lightStatusIcons() }
-        assertTrue("a light app surface must get dark status bar icons", lightStatusIcons())
+        screen.await("3 Theme: Light")
+        screen.waitUntil(timeoutMillis = 5_000) { screen.lightStatusIcons() }
+        assertTrue("a light app surface must get dark status bar icons", screen.lightStatusIcons())
     }
 
     /** The theme change is a real write, not a label that recomposed. */
     @Test
     fun the_theme_row_writes_the_choice_through_to_the_store() {
-        openSettings()
-        down(2)
+        screen.openSettings()
+        screen.down(2)
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("3 Theme: Light")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("3 Theme: Light")
         assertEquals(ThemeChoice.LIGHT, runBlocking { settings.themeChoice.first() })
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("3 Theme: Dark")
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("3 Theme: Dark")
         assertEquals(ThemeChoice.DARK, runBlocking { settings.themeChoice.first() })
     }
 
@@ -406,17 +345,17 @@ class SettingsFlowTest {
      */
     @Test
     fun the_chosen_interval_survives_the_activity_being_recreated() {
-        openSettings()
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("1 Refresh interval: 3 hours")
+        screen.openSettings()
+        screen.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        screen.await("1 Refresh interval: 3 hours")
         val scheduledBefore = scheduler.scheduledHours.size
 
-        composeRule.activityRule.scenario.recreate()
+        screen.recreate()
 
         // The navigator stack is saved in instance state, so recreation keeps the user on Settings.
-        await("1 Refresh interval: 3 hours")
+        screen.await("1 Refresh interval: 3 hours")
         assertEquals(3, runBlocking { settings.refreshIntervalHours.first() })
-        composeRule.waitUntil(timeoutMillis = 5_000) {
+        screen.waitUntil(timeoutMillis = 5_000) {
             scheduler.scheduledHours.size > scheduledBefore
         }
         assertEquals(
@@ -424,8 +363,8 @@ class SettingsFlowTest {
             3,
             scheduler.scheduledHours.last(),
         )
-        back()
-        await(homeFirstRow)
+        screen.back()
+        screen.await(screen.homeFirstRow)
     }
 
     // --------------------------------------------------------------- navigation
@@ -433,11 +372,11 @@ class SettingsFlowTest {
     /** Settings opens from Home's numbered list and Back returns there. */
     @Test
     fun back_from_settings_returns_home() {
-        openSettings()
+        screen.openSettings()
 
-        back()
+        screen.back()
 
-        await(homeFirstRow)
-        composeRule.onNodeWithText(homeFirstRow).assertIsDisplayed()
+        screen.await(screen.homeFirstRow)
+        screen.assertDisplayed(screen.homeFirstRow)
     }
 }

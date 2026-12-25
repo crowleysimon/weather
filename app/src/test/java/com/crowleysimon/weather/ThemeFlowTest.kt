@@ -1,14 +1,5 @@
 package com.crowleysimon.weather
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.core.view.WindowCompat
 import com.crowleysimon.weather.data.ForecastDao
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
@@ -19,6 +10,8 @@ import com.crowleysimon.weather.settings.ThemeChoice
 import com.crowleysimon.weather.testing.SAMPLE_SEED_INSTANT
 import com.crowleysimon.weather.testing.addSample
 import com.crowleysimon.weather.testing.liveSampleForecast
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
+import com.crowleysimon.weather.testing.robots.appearance.ThemeRobot
 import com.crowleysimon.weather.testing.saveSample
 import com.crowleysimon.weather.ui.theme.weatherColorScheme
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -65,8 +58,12 @@ class ThemeFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val theme = ThemeRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -94,68 +91,10 @@ class ThemeFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!, clock)
         }
-        await("9.7°")
+        theme.await("9.7°")
     }
 
     // ---------------------------------------------------------------- helpers
-
-    private fun await(text: String) {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun lightStatusIcons(): Boolean {
-        val activity = composeRule.activity
-        return WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            .isAppearanceLightStatusBars
-    }
-
-    /**
-     * The colour of the app's surface, read from the window's top corners — the
-     * `Surface` band above the header, which nothing else paints. The two corners
-     * must agree: a disagreement means the sample is not the background and the
-     * test would be looking at the wrong thing. (The bottom corners are the
-     * `HintBar`'s `surfaceContainerHigh`, deliberately not sampled.)
-     */
-    private fun topWindowCorners(): Color {
-        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
-        val corners = listOf(pixels[0, 0], pixels[pixels.width - 1, 0])
-        assertEquals("the window's top corners must paint one surface", 1, corners.toSet().size)
-        return corners.first()
-    }
-
-    /** The focused row's outermost stroke, or null while the border is not painted. */
-    private fun borderColour(): Color? {
-        val pixels = composeRule.onNodeWithText(homeFirstRow).captureToImage().toPixelMap()
-        val fill = pixels[pixels.width / 2, pixels.height / 2]
-        return findBorderLine(pixels, fill)
-    }
-
-    /** Waits for the animated border to settle on [expected] and returns it. */
-    private fun awaitBorder(expected: Color): Color {
-        composeRule.waitUntil(
-            conditionDescription = "the focused row's border must paint $expected",
-            timeoutMillis = 10_000,
-        ) { borderColour() == expected }
-        return borderColour()!!
-    }
-
-    /**
-     * The row's outermost stroke, if it has one: a horizontal line — uniform across
-     * the central half of the width — whose colour is not the row's own fill. The
-     * capture's bounds are the row's border box, so a 2 dp stroke at the edge shows
-     * up in one of the first rows; a border that is not painted (or not settled)
-     * returns null. Same detector as `FocusAppearanceFlowTest`.
-     */
-    private fun findBorderLine(pixels: PixelMap, fill: Color): Color? {
-        for (y in 0 until minOf(12, pixels.height)) {
-            val colours = ((pixels.width / 4) until (pixels.width * 3 / 4)).map { x -> pixels[x, y] }
-            val first = colours.first()
-            if (first != fill && colours.all { it == first }) return first
-        }
-        return null
-    }
 
     /** The live seed's window with its current code moved into the RAIN family. */
     private fun rainForecast(zone: String) =
@@ -179,12 +118,12 @@ class ThemeFlowTest {
         assertEquals(
             "the sanity capture must paint the real device-dark surface",
             weatherColorScheme(darkTheme = true).surface,
-            topWindowCorners(),
+            theme.topWindowCorners(),
         )
 
         runBlocking { settings.setThemeChoice(ThemeChoice.LIGHT) }
-        composeRule.waitUntil(timeoutMillis = 10_000) { lightStatusIcons() }
-        val light = topWindowCorners()
+        theme.awaitLightStatusIcons()
+        val light = theme.topWindowCorners()
         assertEquals(
             "Theme: Light must repaint the window's surface on a dark device",
             weatherColorScheme(darkTheme = false).surface,
@@ -192,8 +131,8 @@ class ThemeFlowTest {
         )
 
         runBlocking { settings.setThemeChoice(ThemeChoice.DARK) }
-        composeRule.waitUntil(timeoutMillis = 10_000) { !lightStatusIcons() }
-        val dark = topWindowCorners()
+        theme.awaitDarkStatusIcons()
+        val dark = theme.topWindowCorners()
         assertEquals(
             "Theme: Dark must repaint the window's surface",
             weatherColorScheme(darkTheme = true).surface,
@@ -220,28 +159,28 @@ class ThemeFlowTest {
         // The class' device is light; store the choice anyway so the expected
         // palette is the app's, not the harness's.
         runBlocking { settings.setThemeChoice(ThemeChoice.LIGHT) }
-        composeRule.waitUntil(timeoutMillis = 10_000) { lightStatusIcons() }
+        theme.awaitLightStatusIcons()
 
         val cloudy = weatherColorScheme(WeatherFamily.CLOUDY, darkTheme = false).primary
-        assertEquals("a focused row must paint the cloudy accent", cloudy, awaitBorder(cloudy))
+        assertEquals("a focused row must paint the cloudy accent", cloudy, theme.awaitBorder(cloudy))
 
         val location = runBlocking { locations.allActive().single() }
         runBlocking { forecasts.save(location, rainForecast(location.timezone)) }
-        await("12.3°")
+        theme.await("12.3°")
         val rain = weatherColorScheme(WeatherFamily.RAIN, darkTheme = false).primary
         assertEquals(
             "a family change on the live screen must repaint the accent",
             rain,
-            awaitBorder(rain),
+            theme.awaitBorder(rain),
         )
 
         runBlocking { forecastDao.deleteForecastFor(location.id) }
-        await("No forecast yet")
+        theme.await("No forecast yet")
         val fallback = weatherColorScheme(family = null, darkTheme = false).primary
         assertEquals(
             "the indigo fallback must paint when there is no current row",
             fallback,
-            awaitBorder(fallback),
+            theme.awaitBorder(fallback),
         )
     }
 }

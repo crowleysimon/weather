@@ -1,23 +1,8 @@
 package com.crowleysimon.weather.ui.screens.licences
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.unit.dp
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.crowleysimon.weather.R
-import com.crowleysimon.weather.testing.ScreenHost
-import com.crowleysimon.weather.testing.assertHintBarHidden
-import com.crowleysimon.weather.ui.theme.WeatherTheme
+import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.testing.robots.screens.LicencesScreensRobot
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,62 +22,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class LicencesScreensTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = ScreenTestHarness()
 
-    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val licences = LicencesScreensRobot(compose)
 
     @Test
     fun licencesScreen_renders_every_licence_kind() {
-        compose.setContent {
-            WeatherTheme {
-                ScreenHost { LicencesScreen(onOpenLicence = {}, onClose = {}) }
-            }
-        }
-        compose.waitForIdle()
+        licences.showLicences()
 
         // One row per kind, so the screen cannot silently drop Apache-2.0 or
         // MIT and leave a user unable to read what they are agreeing to.
         // assertIsDisplayed needs exactly one match, and "Apache License 2.0"
         // is a substring of other rows' text, so assert presence instead.
-        for (kind in LicenceKind.entries) {
-            compose.onAllNodesWithText(kind.label).fetchSemanticsNodes().let { nodes ->
-                assertTrue("expected a row for ${kind.label}, found ${nodes.size}", nodes.isNotEmpty())
-            }
-        }
+        licences.assertEveryLicenceKindListed()
     }
 
     @Test
     fun licencesScreen_offers_the_full_text_on_every_kind_row() {
-        compose.setContent {
-            WeatherTheme {
-                ScreenHost { LicencesScreen(onOpenLicence = {}, onClose = {}) }
-            }
-        }
-        compose.waitForIdle()
+        licences.showLicences()
 
-        val label = context.getString(R.string.licences_full_text)
-        compose.onAllNodesWithText(label)
-            .assertCountEquals(LicenceKind.entries.size)
+        licences.assertFullTextOffered(LicenceKind.entries.size)
     }
 
     @Test
     fun licenceTextScreen_renders_the_licence_body() {
-        compose.setContent {
-            WeatherTheme {
-                ScreenHost {
-                    LicenceTextScreen(licenceId = LicenceKind.APACHE_2.id, onClose = {})
-                }
-            }
-        }
-        compose.waitForIdle()
+        licences.showLicenceText(licenceId = LicenceKind.APACHE_2.id)
 
         // The text comes from an asset, so the useful check is that some of it
         // actually arrived rather than the body being blank.
-        assertTrue(
-            "expected the Apache licence body to be rendered",
-            compose.onAllNodes(hasText("Apache License", substring = true))
-                .fetchSemanticsNodes().isNotEmpty(),
-        )
+        licences.assertApacheLicenceBodyRendered()
     }
 
     /**
@@ -103,18 +61,10 @@ class LicencesScreensTest {
      */
     @Test
     fun licenceTextScreen_hides_the_hint_bar_when_the_licence_is_unknown() {
-        compose.setContent {
-            WeatherTheme {
-                ScreenHost {
-                    LicenceTextScreen(licenceId = "no-such-licence", onClose = {})
-                }
-            }
-        }
-        compose.waitForIdle()
+        licences.showLicenceText(licenceId = "no-such-licence")
 
-        compose.onNodeWithText(context.getString(R.string.licence_unavailable))
-            .assertIsDisplayed()
-        compose.assertHintBarHidden()
+        licences.assertUnavailableDisplayed()
+        licences.assertHintBarHidden()
     }
 
     @Test
@@ -140,25 +90,10 @@ class LicencesScreensTest {
 
         // Render at 320 dp and verify every rendered paragraph has no hard line breaks
         // or doubled spaces.
-        compose.setContent {
-            WeatherTheme {
-                Box(modifier = Modifier.width(320.dp)) {
-                    ScreenHost {
-                        LicenceTextScreen(licenceId = LicenceKind.APACHE_2.id, onClose = {})
-                    }
-                }
-            }
-        }
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText(expectedFirst).fetchSemanticsNodes().isNotEmpty()
-        }
+        licences.showLicenceText(licenceId = LicenceKind.APACHE_2.id, widthDp = 320)
+        licences.awaitParagraphDisplayed(expectedFirst)
 
-        compose.onNodeWithText(expectedFirst).assertIsDisplayed()
-        val renderedTexts = compose.onAllNodes(hasText("", substring = true), useUnmergedTree = true)
-            .fetchSemanticsNodes()
-            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty() }
-            .map { it.text }
-            .filter { it.isNotEmpty() }
+        val renderedTexts = licences.renderedTexts()
         assertTrue("expected rendered licence paragraphs", renderedTexts.size >= 2)
         renderedTexts.forEach { text ->
             assertFalse("rendered text contains a newline: $text", text.contains('\n'))

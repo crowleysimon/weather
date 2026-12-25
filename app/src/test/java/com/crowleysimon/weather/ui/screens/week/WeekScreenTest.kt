@@ -1,11 +1,6 @@
 package com.crowleysimon.weather.ui.screens.week
 
 import android.content.Context
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -16,11 +11,9 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.data.WeatherDatabase
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.MainDispatcherRule
-import com.crowleysimon.weather.testing.ScreenHost
-import com.crowleysimon.weather.testing.assertHintBarHidden
+import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.testing.robots.screens.WeekScreenRobot
 import com.crowleysimon.weather.testing.testSettingsStore
-import com.crowleysimon.weather.ui.components.WEATHER_ICON_TAG
-import com.crowleysimon.weather.ui.theme.WeatherTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -41,11 +34,12 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w360dp-h800dp")
 class WeekScreenTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = ScreenTestHarness()
 
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
 
+    private val week = WeekScreenRobot(composeRule)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clock = Clock.fixed(Instant.parse("2026-09-21T09:45:00Z"), ZoneOffset.UTC)
     private lateinit var database: WeatherDatabase
@@ -75,20 +69,7 @@ class WeekScreenTest {
 
     private fun setContent() {
         viewModel = WeekViewModel(locations, settings, forecasts, clock)
-        composeRule.setContent {
-            WeatherTheme {
-                ScreenHost {
-                    WeekScreen(onClose = { }, viewModel = viewModel)
-                }
-            }
-        }
-    }
-
-    private fun assertEventually(text: String) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onAllNodes(hasText(text, substring = true))[0].assertExists()
+        week.show(viewModel)
     }
 
     @Test
@@ -116,12 +97,12 @@ class WeekScreenTest {
         }
         setContent()
 
-        assertEventually("Today · 20°/8°")
-        assertEventually("Wed · 20°/8°")
-        assertEventually("30% · 0.9 mm · Light drizzle")
-        assertEventually("5% · 0.0 mm · Overcast")
-        composeRule.onAllNodesWithTag(WEATHER_ICON_TAG, useUnmergedTree = true).assertCountEquals(7)
-        composeRule.assertHintBarHidden()
+        week.awaitText("Today · 20°/8°")
+        week.awaitText("Wed · 20°/8°")
+        week.awaitText("30% · 0.9 mm · Light drizzle")
+        week.awaitText("5% · 0.0 mm · Overcast")
+        week.assertWeatherIconCount(7)
+        week.assertHintBarHidden()
     }
 
     @Test
@@ -134,8 +115,8 @@ class WeekScreenTest {
         }
         setContent()
 
-        assertEventually("No forecast yet")
-        composeRule.onAllNodesWithTag(WEATHER_ICON_TAG, useUnmergedTree = true).assertCountEquals(0)
-        composeRule.assertHintBarHidden()
+        week.awaitText("No forecast yet")
+        week.assertWeatherIconCount(0)
+        week.assertHintBarHidden()
     }
 }

@@ -1,21 +1,9 @@
 package com.crowleysimon.weather.ui.screens.today
 
 import android.content.Context
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import androidx.lifecycle.viewModelScope
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.GeoResult
 import com.crowleysimon.weather.data.HourlyEntity
@@ -23,11 +11,9 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.data.WeatherDatabase
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.MainDispatcherRule
-import com.crowleysimon.weather.testing.ScreenHost
-import com.crowleysimon.weather.testing.assertHintBarHidden
+import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.testing.robots.screens.TodayScreenRobot
 import com.crowleysimon.weather.testing.testSettingsStore
-import com.crowleysimon.weather.ui.components.WEATHER_ICON_TAG
-import com.crowleysimon.weather.ui.theme.WeatherTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -46,11 +32,12 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class TodayScreenTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = ScreenTestHarness()
 
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
 
+    private val today = TodayScreenRobot(composeRule)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clock = Clock.fixed(Instant.parse("2026-09-21T09:45:00Z"), ZoneOffset.UTC)
     private lateinit var database: WeatherDatabase
@@ -80,20 +67,7 @@ class TodayScreenTest {
 
     private fun setContent() {
         viewModel = TodayViewModel(locations, settings, forecasts)
-        composeRule.setContent {
-            WeatherTheme {
-                ScreenHost {
-                    TodayScreen(onClose = { }, viewModel = viewModel)
-                }
-            }
-        }
-    }
-
-    private fun assertEventually(text: String) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText(text, substring = true).assertExists()
+        today.show(viewModel)
     }
 
     private suspend fun seed(hours: List<Long>) {
@@ -123,10 +97,10 @@ class TodayScreenTest {
         }
         setContent()
 
-        assertEventually("Wollongong")
-        assertEventually("8 pm · 9.7° · Light drizzle · 20%")
-        composeRule.onAllNodesWithTag(WEATHER_ICON_TAG, useUnmergedTree = true).assertCountEquals(1)
-        composeRule.assertHintBarHidden()
+        today.awaitText("Wollongong")
+        today.awaitText("8 pm · 9.7° · Light drizzle · 20%")
+        today.assertWeatherIconCount(1)
+        today.assertHintBarHidden()
     }
 
     @Test
@@ -134,9 +108,9 @@ class TodayScreenTest {
         runBlocking { seed(emptyList()) }
         setContent()
 
-        assertEventually("No hours to show")
-        composeRule.onAllNodesWithTag(WEATHER_ICON_TAG, useUnmergedTree = true).assertCountEquals(0)
-        composeRule.assertHintBarHidden()
+        today.awaitText("No hours to show")
+        today.assertWeatherIconCount(0)
+        today.assertHintBarHidden()
     }
 
     @Test
@@ -164,16 +138,12 @@ class TodayScreenTest {
         }
         setContent()
 
-        assertEventually("8 pm")
-        assertEventually("9 pm")
+        today.awaitText("8 pm")
+        today.awaitText("9 pm")
 
         // Move selection to the second (last) row.
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.waitForIdle()
-        composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText("9 pm", substring = true)),
-            useUnmergedTree = true,
-        ).assertIsSelected()
+        today.moveSelectionDown()
+        today.assertSelectedHour("9 pm")
 
         // Shrink the list to one hour while the screen is still showing.
         runBlocking {
@@ -193,14 +163,7 @@ class TodayScreenTest {
         }
         // The 9 pm row is gone; the remembered selection (index 1) is now past the
         // end. Without a clamp no row is selected and OK does nothing.
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasText("9 pm", substring = true)).fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.waitForIdle()
-
-        composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText("8 pm", substring = true)),
-            useUnmergedTree = true,
-        ).assertIsSelected()
+        today.awaitHourToDisappear("9 pm")
+        today.assertSelectedHour("8 pm")
     }
 }
