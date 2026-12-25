@@ -1,9 +1,9 @@
 package com.crowleysimon.weather
 
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.core.view.WindowCompat
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.settings.ThemeChoice
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
+import com.crowleysimon.weather.testing.robots.appearance.SystemBarsRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -29,8 +29,12 @@ class StatusBarAppearanceTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val systemBars = SystemBarsRobot(activityRobot)
 
     @Inject
     lateinit var settings: SettingsStore
@@ -44,29 +48,17 @@ class StatusBarAppearanceTest {
     fun light_app_theme_gets_dark_status_bar_icons_on_a_dark_device() {
         runBlocking { settings.setThemeChoice(ThemeChoice.LIGHT) }
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { lightStatusIcons() }
+        systemBars.awaitLightStatusIcons()
 
-        assertTrue("status bar icons stayed light on a light background", lightStatusIcons())
+        assertTrue("status bar icons stayed light on a light background", systemBars.lightStatusIcons())
     }
 
     @Test
     fun light_app_theme_gets_dark_navigation_bar_icons_on_a_dark_device() {
         runBlocking { settings.setThemeChoice(ThemeChoice.LIGHT) }
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { lightNavigationIcons() }
+        systemBars.awaitLightNavigationIcons()
 
-        assertTrue("navigation bar icons stayed light on a light background", lightNavigationIcons())
-    }
-
-    private fun lightStatusIcons(): Boolean {
-        val activity = composeRule.activity
-        return WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            .isAppearanceLightStatusBars
-    }
-
-    private fun lightNavigationIcons(): Boolean {
-        val activity = composeRule.activity
-        return WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            .isAppearanceLightNavigationBars
+        assertTrue("navigation bar icons stayed light on a light background", systemBars.lightNavigationIcons())
     }
 }

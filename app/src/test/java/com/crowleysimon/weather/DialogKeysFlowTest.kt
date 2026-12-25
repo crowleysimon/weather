@@ -1,22 +1,13 @@
 package com.crowleysimon.weather
 
-import android.view.KeyEvent
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.LegacyDialogActivityRobot
+import com.crowleysimon.weather.testing.robots.locationsflow.DialogKeysRobot
 import com.crowleysimon.weather.testing.saveSample
 import com.crowleysimon.weather.testing.saveSampleAt
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -66,8 +57,10 @@ class DialogKeysFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val dialogActivity = LegacyDialogActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = dialogActivity.composeRule
 
     @Inject
     lateinit var locations: LocationRepository
@@ -82,8 +75,9 @@ class DialogKeysFlowTest {
     lateinit var refresher: TestRefresher
 
     private val moreScreenFirstRow = "1 Set as active"
-    private val deleteRow = "2 Delete"
     private val dialogTitle = "Delete location?"
+
+    private lateinit var flow: DialogKeysRobot
 
     private lateinit var wollongongId: String
     private lateinit var canberraId: String
@@ -91,6 +85,7 @@ class DialogKeysFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
+        flow = DialogKeysRobot(dialogActivity)
         runBlocking {
             wollongongId = locations.addSample()
             forecasts.saveSample(locations.get(wollongongId)!!)
@@ -98,46 +93,15 @@ class DialogKeysFlowTest {
             forecasts.saveSampleAt(locations.get(canberraId)!!, 21.3)
             settings.setActiveLocationId(wollongongId)
         }
-        await("9.7°")
+        flow.await("9.7°")
     }
 
     // ---------------------------------------------------------------- helpers
-
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    /** One real key press through the activity, then let the composition settle. */
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
 
     private fun savedNames(): List<String> =
         runBlocking { locations.observeAll().first().map { it.name } }
 
     private fun activeId(): String? = runBlocking { settings.activeLocationId.first() }
-
-    /** The delete confirmation, opened with keys from the More screen. */
-    private fun openDeleteDialog() {
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong", substring = true)
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        press(KeyEvent.KEYCODE_STAR)
-        await(moreScreenFirstRow)
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        await(deleteRow)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await(dialogTitle)
-    }
 
     // ------------------------------------------------------------------- N47
 
@@ -149,16 +113,16 @@ class DialogKeysFlowTest {
      */
     @Test
     fun cancel_holds_initial_focus_and_ok_on_confirm_deletes_through_the_real_dialog() {
-        openDeleteDialog()
+        flow.openDeleteDialog()
 
-        composeRule.onNodeWithText("Cancel").assertIsFocused()
+        flow.assertCancelFocused()
 
-        composeRule.onNodeWithText("Cancel").performKeyInput { pressKey(Key.DirectionRight) }
-        composeRule.onNodeWithText("Delete").assertIsFocused()
+        flow.pressRightOnCancel()
+        flow.assertDeleteFocused()
 
-        composeRule.onNodeWithText("Delete").performKeyInput { pressKey(Key.DirectionCenter) }
+        flow.pressCenterOnDelete()
 
-        await("1 Wollongong, New South Wales · Active")
+        flow.await("1 Wollongong, New South Wales · Active")
         assertEquals(listOf("Wollongong"), savedNames())
     }
 
@@ -168,17 +132,17 @@ class DialogKeysFlowTest {
      */
     @Test
     fun the_dpad_walks_back_to_cancel_where_ok_dismisses_without_deleting() {
-        openDeleteDialog()
+        flow.openDeleteDialog()
 
-        composeRule.onNodeWithText("Cancel").performKeyInput { pressKey(Key.DirectionRight) }
-        composeRule.onNodeWithText("Delete").assertIsFocused()
-        composeRule.onNodeWithText("Delete").performKeyInput { pressKey(Key.DirectionLeft) }
-        composeRule.onNodeWithText("Cancel").assertIsFocused()
+        flow.pressRightOnCancel()
+        flow.assertDeleteFocused()
+        flow.pressLeftOnDelete()
+        flow.assertCancelFocused()
 
-        composeRule.onNodeWithText("Cancel").performKeyInput { pressKey(Key.DirectionCenter) }
+        flow.pressCenterOnCancel()
 
-        await(moreScreenFirstRow)
-        assertTrue("the dialog must be gone after Cancel", !matches(dialogTitle))
+        flow.await(moreScreenFirstRow)
+        assertTrue("the dialog must be gone after Cancel", !flow.matches(dialogTitle))
         assertEquals(listOf("Wollongong", "Canberra"), savedNames())
     }
 
@@ -195,14 +159,14 @@ class DialogKeysFlowTest {
      */
     @Test
     fun call_while_the_dialog_is_open_neither_confirms_nor_dismisses() {
-        openDeleteDialog()
-        composeRule.onNodeWithText("Cancel").assertIsFocused()
+        flow.openDeleteDialog()
+        flow.assertCancelFocused()
         val refreshCallsBefore = refresher.refreshAllCalls
 
-        composeRule.onNodeWithText("Cancel").performKeyInput { pressKey(Key.Call) }
-        composeRule.waitForIdle()
+        flow.pressCallOnCancel()
+        flow.waitForIdle()
 
-        composeRule.onNodeWithText(dialogTitle).assertIsDisplayed()
+        flow.assertTextDisplayed(dialogTitle)
         assertEquals(listOf("Wollongong", "Canberra"), savedNames())
         // Probe only, deliberately not asserted: the fall-through half of the Call
         // contract (Call not reaching the screen's global refresh behind the modal)
@@ -221,36 +185,36 @@ class DialogKeysFlowTest {
      */
     @Test
     fun delete_dialog_shows_its_own_legend_and_owns_the_global_keys() {
-        openDeleteDialog()
+        flow.openDeleteDialog()
 
-        composeRule.onNodeWithText("Left/Right Select").assertIsDisplayed()
-        composeRule.onNodeWithText("OK Delete or Cancel").assertIsDisplayed()
-        composeRule.onNodeWithText("Back Cancel").assertIsDisplayed()
+        flow.assertTextDisplayed("Left/Right Select")
+        flow.assertTextDisplayed("OK Delete or Cancel")
+        flow.assertTextDisplayed("Back Cancel")
 
-        press(KeyEvent.KEYCODE_POUND)
+        flow.pressPound()
         var active = activeId()
         val deadline = System.nanoTime() + 3_000_000_000L
         while ((active == null || active == wollongongId) && System.nanoTime() < deadline) {
-            composeRule.waitForIdle()
+            flow.waitForIdle()
             Thread.sleep(10)
             active = activeId()
         }
         assertEquals("# must not cycle the active location behind the dialog", wollongongId, active)
 
-        composeRule.onNodeWithText("Cancel").performKeyInput { pressKey(Key.Back) }
-        composeRule.waitUntil(timeoutMillis = 10_000) { !matches(dialogTitle) }
-        composeRule.onNodeWithText(moreScreenFirstRow).assertIsDisplayed()
+        flow.pressBackOnCancel()
+        flow.awaitDialogDismissed()
+        flow.assertTextDisplayed(moreScreenFirstRow)
         assertEquals(listOf("Wollongong", "Canberra"), savedNames())
 
         // Reopen the confirmation; Right moves to Delete and OK runs the real deletion.
-        composeRule.onNodeWithText(deleteRow).performClick()
-        await(dialogTitle)
-        composeRule.onNodeWithText("Cancel").assertIsFocused()
-        composeRule.onNodeWithText("Cancel").performKeyInput { pressKey(Key.DirectionRight) }
-        composeRule.onNodeWithText("Delete").assertIsFocused()
-        composeRule.onNodeWithText("Delete").performKeyInput { pressKey(Key.DirectionCenter) }
+        flow.clickDeleteRow()
+        flow.await(dialogTitle)
+        flow.assertCancelFocused()
+        flow.pressRightOnCancel()
+        flow.assertDeleteFocused()
+        flow.pressCenterOnDelete()
 
-        await("1 Wollongong, New South Wales · Active")
+        flow.await("1 Wollongong, New South Wales · Active")
         assertEquals(listOf("Wollongong"), savedNames())
     }
 }

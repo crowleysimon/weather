@@ -4,25 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -34,8 +15,8 @@ import com.crowleysimon.weather.testing.FakeRefresher
 import com.crowleysimon.weather.testing.ForecastTestServer
 import com.crowleysimon.weather.testing.MainDispatcherRule
 import com.crowleysimon.weather.testing.ScreenHost
-import com.crowleysimon.weather.testing.assertHintBarHidden
-import com.crowleysimon.weather.testing.assertHintBarPinned
+import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.testing.robots.form.AddLocationScreenRobot
 import com.crowleysimon.weather.testing.realManlyGeocodeFixture
 import com.crowleysimon.weather.testing.testSettingsStore
 import com.crowleysimon.weather.ui.nav.AppController
@@ -66,7 +47,9 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class AddLocationScreenTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val screen = ScreenTestHarness()
+
+    private val addLocation = AddLocationScreenRobot(screen)
 
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
@@ -115,7 +98,7 @@ class AddLocationScreenTest {
             settings = settings,
             refreshState = RefreshState(FakeRefresher()),
         ).apply { debounceMs = 0 }
-        composeRule.setContent {
+        screen.setContent {
             WeatherTheme {
                 ScreenHost {
                     AddLocationScreen(
@@ -128,20 +111,13 @@ class AddLocationScreenTest {
         }
     }
 
-    private fun assertEventually(text: String) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onAllNodes(hasText(text, substring = true))[0].assertExists()
-    }
-
     @Test
     fun the_field_is_focused_on_entry_so_keypad_typing_works() {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
         // No touch: the IME gate must be active because the field owns focus.
-        composeRule.waitUntil(timeoutMillis = 2_000) { !controller.hardwareShortcutsEnabled }
+        addLocation.waitUntil(timeoutMillis = 2_000) { !controller.hardwareShortcutsEnabled }
         assertFalse(controller.hardwareShortcutsEnabled)
     }
 
@@ -150,14 +126,14 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Wollongong, New South Wales")
-        composeRule.assertHintBarPinned("Results")
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Wollongong, New South Wales")
+        addLocation.assertHintBarPinned("Results")
 
         // OK from the field saves the first result (no touch involved)
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        addLocation.pressOk()
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        addLocation.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
         assertEquals(
             listOf("Wollongong"),
             runBlocking { locations.observeAll().first().map { it.name } },
@@ -169,14 +145,14 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Wollongong, New South Wales")
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Wollongong, New South Wales")
+        addLocation.assertFieldFocused()
 
         // The bar's Save hint is the touch fallback for the same OK action.
-        composeRule.onNodeWithText("Save").performClick()
+        addLocation.clickText("Save")
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        addLocation.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
         assertEquals(
             listOf("Wollongong"),
             runBlocking { locations.observeAll().first().map { it.name } },
@@ -189,12 +165,13 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
+        addLocation.enterQuery("wollongong")
 
-        assertEventually("Wollongong, New South Wales · Saved")
-        composeRule.onAllNodesWithText(
+        addLocation.awaitText("Wollongong, New South Wales · Saved")
+        addLocation.assertTextCount(
             "Wollongong city centre, New South Wales · Wollongong · Saved",
-        ).assertCountEquals(0)
+            expected = 0,
+        )
     }
 
     @Test
@@ -202,14 +179,14 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Wollongong, New South Wales")
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Wollongong, New South Wales")
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        addLocation.pressDown()
+        addLocation.pressDown()
+        addLocation.pressOk()
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        addLocation.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
         assertEquals(
             listOf("Wollongong city centre"),
             runBlocking { locations.observeAll().first().map { it.name } },
@@ -227,22 +204,23 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Wollongong, New South Wales")
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Wollongong, New South Wales")
+        addLocation.assertFieldFocused()
 
-        composeRule.onAllNodesWithText("1 Wollongong, New South Wales").assertCountEquals(0)
-        composeRule.onAllNodesWithText(
+        addLocation.assertTextCount("1 Wollongong, New South Wales", expected = 0)
+        addLocation.assertTextCount(
             "2 Wollongong city centre, New South Wales · Wollongong",
-        ).assertCountEquals(0)
+            expected = 0,
+        )
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
-        composeRule.onNodeWithText("1 Wollongong, New South Wales").assertIsDisplayed()
+        addLocation.pressDown()
+        addLocation.assertFieldNotFocused()
+        addLocation.assertTextDisplayed("1 Wollongong, New South Wales")
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        addLocation.pressOk()
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        addLocation.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
         assertEquals(
             listOf("Wollongong"),
             runBlocking { locations.observeAll().first().map { it.name } },
@@ -256,10 +234,10 @@ class AddLocationScreenTest {
             val controller = AppController(Navigator(), cycleActiveLocation = { true })
             setContent(controller, places = server.client)
 
-            composeRule.onNode(hasSetTextAction()).performTextInput("manly")
+            addLocation.enterQuery("manly")
 
-            assertEventually("Manly, Queensland · Isaac")
-            assertEventually("Manly, Queensland · Brisbane")
+            addLocation.awaitText("Manly, Queensland · Isaac")
+            addLocation.awaitText("Manly, Queensland · Brisbane")
         }
     }
 
@@ -276,31 +254,31 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Wollongong, New South Wales")
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Wollongong, New South Wales")
 
         // Field focused: Results and Erase are offered, Close is not promised.
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
-        composeRule.onNodeWithText("Results").assertIsDisplayed()
-        composeRule.onNodeWithText("Erase").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Close").assertCountEquals(0)
+        addLocation.assertFieldFocused()
+        addLocation.assertTextDisplayed("Results")
+        addLocation.assertTextDisplayed("Erase")
+        addLocation.assertTextCount("Close", expected = 0)
 
         // Down hands focus to the list: no non-obvious hints remain, so the dock hides.
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
-        composeRule.assertHintBarHidden()
-        composeRule.onAllNodesWithText("Results").assertCountEquals(0)
+        addLocation.pressDown()
+        addLocation.assertFieldNotFocused()
+        addLocation.assertHintBarHidden()
+        addLocation.assertTextCount("Results", expected = 0)
 
         // Up returns to the field: Results is back.
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
-        composeRule.onNodeWithText("Results").assertIsDisplayed()
+        addLocation.pressUp()
+        addLocation.assertFieldFocused()
+        addLocation.assertTextDisplayed("Results")
 
         // The hint's tap is the touch route to the same place Down goes.
-        composeRule.onNodeWithText("Results").performClick()
-        composeRule.onNode(hasSetTextAction()).assertIsNotFocused()
-        composeRule.assertHintBarHidden()
-        composeRule.onAllNodesWithText("Results").assertCountEquals(0)
+        addLocation.clickText("Results")
+        addLocation.assertFieldNotFocused()
+        addLocation.assertHintBarHidden()
+        addLocation.assertTextCount("Results", expected = 0)
     }
 
     @Test
@@ -315,7 +293,7 @@ class AddLocationScreenTest {
             refreshState = RefreshState(FakeRefresher()),
         ).apply { debounceMs = 0 }
         var show by mutableStateOf(true)
-        composeRule.setContent {
+        screen.setContent {
             WeatherTheme {
                 if (show) {
                     AddLocationScreen(
@@ -326,11 +304,11 @@ class AddLocationScreenTest {
                 }
             }
         }
-        composeRule.waitUntil(timeoutMillis = 2_000) { !controller.hardwareShortcutsEnabled }
+        addLocation.waitUntil(timeoutMillis = 2_000) { !controller.hardwareShortcutsEnabled }
 
         show = false
 
-        composeRule.waitUntil(timeoutMillis = 2_000) { controller.hardwareShortcutsEnabled }
+        addLocation.waitUntil(timeoutMillis = 2_000) { controller.hardwareShortcutsEnabled }
         assertTrue(controller.hardwareShortcutsEnabled)
     }
 
@@ -351,7 +329,7 @@ class AddLocationScreenTest {
             refreshState = RefreshState(FakeRefresher()),
         ).apply { debounceMs = 0 }
         var show by mutableStateOf(true)
-        composeRule.setContent {
+        screen.setContent {
             WeatherTheme {
                 if (show) {
                     AddLocationScreen(
@@ -363,22 +341,17 @@ class AddLocationScreenTest {
             }
         }
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Wollongong, New South Wales")
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Wollongong, New South Wales")
 
         show = false
-        composeRule.waitForIdle()
+        addLocation.waitForIdle()
         show = true
-        composeRule.waitForIdle()
+        addLocation.waitForIdle()
 
-        composeRule.onNode(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.EditableText,
-                AnnotatedString(""),
-            ),
-        ).assertExists()
-        composeRule.onNodeWithText("Search for an Australian place").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Wollongong, New South Wales").assertCountEquals(0)
+        addLocation.assertEmptyField()
+        addLocation.assertTextDisplayed("Search for an Australian place")
+        addLocation.assertTextCount("Wollongong, New South Wales", expected = 0)
     }
 
     @Test
@@ -391,14 +364,14 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Location limit reached (9)")
-        assertEventually("Wollongong, New South Wales")
-        composeRule.onNodeWithText("Save").assertDoesNotExist()
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Location limit reached (9)")
+        addLocation.awaitText("Wollongong, New South Wales")
+        addLocation.assertTextAbsent("Save")
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        addLocation.pressOk()
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        addLocation.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
         assertEquals(9, runBlocking { locations.observeAll().first().size })
     }
 
@@ -412,7 +385,7 @@ class AddLocationScreenTest {
             settings = settings,
             refreshState = RefreshState(FakeRefresher()),
         ).apply { debounceMs = 0 }
-        composeRule.setContent {
+        screen.setContent {
             WeatherTheme {
                 AddLocationScreen(
                     onClose = { closedCount++ },
@@ -422,9 +395,9 @@ class AddLocationScreenTest {
             }
         }
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
+        addLocation.enterQuery("wollongong")
 
-        assertEventually("Search failed")
+        addLocation.awaitText("Search failed")
     }
 
     /**
@@ -447,19 +420,19 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller, places = places)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Search failed")
-        composeRule.onNodeWithText("Retry").assertIsDisplayed()
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Search failed")
+        addLocation.assertTextDisplayed("Retry")
         assertEquals(1, calls)
 
         // OK from the field is the action the bar names; the second request is
         // held at the gate until the test releases its response.
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        addLocation.pressOk()
         assertEquals("OK must rerun the failed query", 2, calls)
 
         gate.complete(Unit)
 
-        assertEventually("Wollongong, New South Wales")
+        addLocation.awaitText("Wollongong, New South Wales")
         assertEquals("Retry must not save or close the screen", 0, closedCount)
     }
 
@@ -482,16 +455,16 @@ class AddLocationScreenTest {
         val controller = AppController(Navigator(), cycleActiveLocation = { true })
         setContent(controller, places = places)
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("wollongong")
-        assertEventually("Search failed")
+        addLocation.enterQuery("wollongong")
+        addLocation.awaitText("Search failed")
         assertEquals(1, calls)
 
-        composeRule.onNode(hasSetTextAction()).performImeAction()
+        addLocation.performImeSearch()
         assertEquals("the IME editor action must rerun the failed query", 2, calls)
 
         gate.complete(Unit)
 
-        assertEventually("Wollongong, New South Wales")
+        addLocation.awaitText("Wollongong, New South Wales")
         assertEquals("Retry must not save or close the screen", 0, closedCount)
     }
 }

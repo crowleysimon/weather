@@ -1,16 +1,6 @@
 package com.crowleysimon.weather.ui.screens.locations
 
 import android.content.Context
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -19,15 +9,13 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.data.WeatherDatabase
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.MainDispatcherRule
-import com.crowleysimon.weather.testing.ScreenHost
-import com.crowleysimon.weather.testing.assertHintBarHidden
-import com.crowleysimon.weather.testing.assertHintBarPinned
+import com.crowleysimon.weather.testing.robots.locations.LocationsScreenRobot
+import com.crowleysimon.weather.testing.robots.ScreenTestHarness
 import com.crowleysimon.weather.testing.testSettingsStore
 import com.crowleysimon.weather.ui.nav.AppController
 import com.crowleysimon.weather.ui.nav.HardwareKey
 import com.crowleysimon.weather.ui.nav.Navigator
 import com.crowleysimon.weather.ui.nav.Screen
-import com.crowleysimon.weather.ui.theme.WeatherTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -48,7 +36,9 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LocationsScreenTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val compose = ScreenTestHarness()
+
+    private val screen = LocationsScreenRobot(compose)
 
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
@@ -84,48 +74,29 @@ class LocationsScreenTest {
 
     private fun setContent(navigator: Navigator, controller: AppController) {
         viewModel = LocationsViewModel(locations, settings)
-        composeRule.setContent {
-            WeatherTheme {
-                ScreenHost {
-                    LocationsScreen(
-                        navigator = navigator,
-                        controller = controller,
-                        onAdd = { navigator.push(Screen.AddLocation) },
-                        onClose = {},
-                        viewModel = viewModel,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun assertEventually(text: String) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText(text, substring = true).assertExists()
+        screen.show(viewModel, navigator, controller)
     }
 
     @Test
     fun renders_numbered_rows_and_add_row() {
         setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
-        assertEventually("1 Wollongong, New South Wales")
-        assertEventually("2 Canberra, Australian Capital Territory")
-        assertEventually("Add location")
-        composeRule.onAllNodesWithText("No saved locations").assertCountEquals(0)
-        composeRule.onNodeWithText("More").assertExists()
-        composeRule.onNodeWithText("Close").assertDoesNotExist()
-        composeRule.assertHintBarPinned("More")
+        screen.assertLocationRow("1 Wollongong, New South Wales")
+        screen.assertLocationRow("2 Canberra, Australian Capital Territory")
+        screen.assertAddLocationRow()
+        screen.assertEmptyStateAbsent()
+        screen.assertMoreHintExists()
+        screen.assertCloseHintAbsent()
+        screen.assertMoreHintPinned()
     }
 
     @Test
     fun the_empty_state_hides_the_hint_bar() {
         runBlocking { locations.observeAll().first().forEach { locations.delete(it.id) } }
         setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
-        assertEventually("Add location")
+        screen.assertAddLocationRow()
 
-        composeRule.assertHintBarHidden()
-        composeRule.onAllNodesWithText("More").assertCountEquals(0)
+        screen.assertHintBarHidden()
+        screen.assertMoreHintAbsent()
     }
 
     @Test
@@ -133,22 +104,21 @@ class LocationsScreenTest {
         val canberra = runBlocking { locations.observeAll().first().first { it.name == "Canberra" } }
         runBlocking { locations.delete(canberra.id) }
         setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
-        assertEventually("1 Wollongong, New South Wales")
+        screen.assertLocationRow("1 Wollongong, New South Wales")
 
-        composeRule.onNodeWithText("More").assertExists()
+        screen.assertMoreHintExists()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        screen.moveDown()
 
-        composeRule.assertHintBarHidden()
-        composeRule.onAllNodesWithText("More").assertCountEquals(0)
+        screen.assertHintBarHidden()
+        screen.assertMoreHintAbsent()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        screen.moveUp()
+        screen.selectFocusedRow()
 
         val wollongong = runBlocking { locations.observeAll().first().first { it.name == "Wollongong" } }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onRoot().assertExists()
-            runBlocking { settings.activeLocationId.first() == wollongong.id }
+        screen.awaitActiveLocation(wollongong.id) {
+            runBlocking { settings.activeLocationId.first() }
         }
         assertEquals(wollongong.id, runBlocking { settings.activeLocationId.first() })
     }
@@ -156,17 +126,14 @@ class LocationsScreenTest {
     @Test
     fun ok_on_second_row_sets_it_active() {
         setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
-        assertEventually("2 Canberra, Australian Capital Territory")
+        screen.assertLocationRow("2 Canberra, Australian Capital Territory")
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        screen.moveDown()
+        screen.selectFocusedRow()
 
         val canberra = runBlocking { locations.observeAll().first().first { it.name == "Canberra" } }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            // A node query moves the main looper; a bare store read would never
-            // let the write land (see LocationManagementFlowTest.awaitActiveId).
-            composeRule.onRoot().assertExists()
-            runBlocking { settings.activeLocationId.first() == canberra.id }
+        screen.awaitActiveLocation(canberra.id) {
+            runBlocking { settings.activeLocationId.first() }
         }
         assertEquals(canberra.id, runBlocking { settings.activeLocationId.first() })
     }
@@ -174,14 +141,13 @@ class LocationsScreenTest {
     @Test
     fun tapping_a_location_row_activates_it() {
         setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
-        assertEventually("2 Canberra, Australian Capital Territory")
+        screen.assertLocationRow("2 Canberra, Australian Capital Territory")
 
-        composeRule.onNodeWithText("2 Canberra, Australian Capital Territory").performClick()
+        screen.clickLocationRow("2 Canberra, Australian Capital Territory")
 
         val canberra = runBlocking { locations.observeAll().first().first { it.name == "Canberra" } }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onRoot().assertExists()
-            runBlocking { settings.activeLocationId.first() == canberra.id }
+        screen.awaitActiveLocation(canberra.id) {
+            runBlocking { settings.activeLocationId.first() }
         }
         assertEquals(canberra.id, runBlocking { settings.activeLocationId.first() })
     }
@@ -196,10 +162,10 @@ class LocationsScreenTest {
         val navigator = Navigator()
         val controller = AppController(navigator, cycleActiveLocation = { true })
         setContent(navigator, controller)
-        assertEventually("2 Canberra, Australian Capital Territory")
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        screen.assertLocationRow("2 Canberra, Australian Capital Territory")
+        screen.moveDown()
 
-        composeRule.onNodeWithText("More").performClick()
+        screen.clickMoreHint()
 
         val canberra = runBlocking { locations.observeAll().first().first { it.name == "Canberra" } }
         assertEquals(Screen.LocationsMore(canberra.id), navigator.current)
@@ -210,7 +176,7 @@ class LocationsScreenTest {
         val navigator = Navigator()
         val controller = AppController(navigator, cycleActiveLocation = { true })
         setContent(navigator, controller)
-        assertEventually("1 Wollongong, New South Wales")
+        screen.assertLocationRow("1 Wollongong, New South Wales")
 
         controller.handleKey(HardwareKey.Star)
 
@@ -222,17 +188,17 @@ class LocationsScreenTest {
     fun active_marker_falls_back_to_first_place_when_no_explicit_active_id() {
         setContent(Navigator(), AppController(Navigator(), cycleActiveLocation = { true }))
         // No activeLocationId set — the first saved place is the effective active one.
-        assertEventually("1 Wollongong, New South Wales · Active")
-        composeRule.onAllNodesWithText("2 Canberra, Australian Capital Territory · Active").assertCountEquals(0)
+        screen.assertLocationRow("1 Wollongong, New South Wales · Active")
+        screen.assertActiveMarkerOnlyOnFirstRow()
 
         // Explicitly activate Canberra, then delete it; the marker should move to the new first.
         val canberra = runBlocking { locations.observeAll().first().first { it.name == "Canberra" } }
         runBlocking { settings.setActiveLocationId(canberra.id) }
-        assertEventually("2 Canberra, Australian Capital Territory · Active")
+        screen.assertLocationRow("2 Canberra, Australian Capital Territory · Active")
 
         runBlocking { viewModel.delete(canberra.id).join() }
 
-        assertEventually("1 Wollongong, New South Wales · Active")
-        composeRule.onAllNodesWithText("Canberra", substring = true).assertCountEquals(0)
+        screen.assertLocationRow("1 Wollongong, New South Wales · Active")
+        screen.assertLocationAbsent("Canberra")
     }
 }

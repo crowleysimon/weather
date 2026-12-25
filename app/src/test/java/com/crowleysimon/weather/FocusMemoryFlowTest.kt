@@ -1,32 +1,18 @@
 package com.crowleysimon.weather
 
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isNotSelected
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import com.crowleysimon.weather.data.DailyEntity
 import com.crowleysimon.weather.data.ForecastDao
 import com.crowleysimon.weather.data.ForecastRepository
-import com.crowleysimon.weather.data.HourlyEntity
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.MutableTestClock
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
+import com.crowleysimon.weather.testing.robots.host.FocusMemoryRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import java.time.LocalDate
-import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -63,8 +49,12 @@ class FocusMemoryFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val focus = FocusMemoryRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -89,92 +79,7 @@ class FocusMemoryFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        await(homeFirstRow)
-    }
-
-    // ---------------------------------------------------------------- helpers
-
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
-    private fun down(times: Int) = repeat(times) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    /**
-     * Asserts *which* row the list has selected, through the `Selected` semantics
-     * `FocusableRow` publishes for `index == selectedIndex && hasFocus`.
-     */
-    private fun assertRowSelected(text: String, substring: Boolean = false) {
-        composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText(text, substring = substring)),
-            useUnmergedTree = true,
-        ).assertIsSelected()
-    }
-
-    private fun openSettings() {
-        press(KeyEvent.KEYCODE_5)
-        await(settingsFirstRow, substring = true)
-    }
-
-    private fun openAbout() {
-        openSettings()
-        down(4)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("This app requests no phone permissions.")
-    }
-
-    /**
-     * Four hours and four days from an early-morning pinned clock. Four is the
-     * smallest list where Down three times leaves a row that cannot be mistaken for
-     * the first, and the fixed instant keeps both screens' labels off the wall clock.
-     */
-    private fun seedFourRowDay() {
-        val midnight = LocalDate.of(2026, 9, 21)
-            .atStartOfDay(ZoneId.of("Australia/Sydney"))
-            .toInstant()
-        clock.set(midnight.plusSeconds(300))
-        val id = runBlocking { locations.allActive().single().id }
-        runBlocking {
-            forecastDao.deleteForecastFor(id)
-            forecastDao.putHourly(
-                (1..4).map { hour ->
-                    HourlyEntity(
-                        locationId = id,
-                        startEpochMs = midnight.plusSeconds(hour * 3_600L).toEpochMilli(),
-                        temperatureC = 31.0 + hour,
-                        precipMm = 0.0,
-                        precipProbabilityPct = 5,
-                        weatherCode = 3,
-                    )
-                },
-            )
-            forecastDao.putDaily(
-                (0..3).map { day ->
-                    DailyEntity(
-                        locationId = id,
-                        dateEpochMs = midnight.plusSeconds(day * 86_400L).toEpochMilli(),
-                        tempMinC = 8.0 + day,
-                        tempMaxC = 20.0 + day,
-                        precipMm = 0.0,
-                        precipProbabilityMaxPct = 5,
-                        weatherCode = 3,
-                    )
-                },
-            )
-        }
+        focus.await(homeFirstRow)
     }
 
     // ---------------------------------------------------------------- finite
@@ -185,16 +90,16 @@ class FocusMemoryFlowTest {
      */
     @Test
     fun home_restores_the_row_it_was_left_on() {
-        down(4)
-        assertRowSelected("5 Settings")
+        focus.down(4)
+        focus.assertRowSelected("5 Settings")
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await(settingsFirstRow, substring = true)
+        focus.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        focus.await(settingsFirstRow, substring = true)
 
-        back()
-        await(homeFirstRow)
+        focus.back()
+        focus.await(homeFirstRow)
 
-        assertRowSelected("5 Settings")
+        focus.assertRowSelected("5 Settings")
     }
 
     /**
@@ -208,38 +113,24 @@ class FocusMemoryFlowTest {
     @Test
     @Config(qualifiers = "w320dp-h620dp")
     fun home_keeps_the_conditions_block_in_view_when_a_restored_row_is_selected() {
-        await("9.7°")
+        focus.await("9.7°")
 
-        down(2)
-        assertRowSelected("3 Radar")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("No radar frames")
+        focus.down(2)
+        focus.assertRowSelected("3 Radar")
+        focus.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        focus.await("No radar frames")
 
-        back()
-        await(homeFirstRow)
-        composeRule.waitForIdle()
+        focus.back()
+        focus.await(homeFirstRow)
+        focus.waitForIdle()
 
-        assertRowSelected("3 Radar")
-        composeRule.waitUntil(timeoutMillis = 5_000) { conditionsBlockStartsInsideTheList() }
+        focus.assertRowSelected("3 Radar")
+        focus.awaitConditionsBlockInsideList()
         assertTrue(
             "the conditions block must not be dragged above the list viewport",
-            conditionsBlockStartsInsideTheList(),
+            focus.conditionsBlockStartsInsideTheList(),
         )
-        composeRule.onNodeWithText("Overcast").assertIsDisplayed()
-    }
-
-    /**
-     * True while the current-conditions headline starts below the list's top edge.
-     * `boundsInRoot` keeps the block's real position even when the list clips it,
-     * so a block dragged off the top reads as "above the viewport" rather than
-     * merely "not displayed".
-     */
-    private fun conditionsBlockStartsInsideTheList(): Boolean {
-        val viewport = composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
-            .firstOrNull() ?: return false
-        val temperature = composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes()
-            .firstOrNull() ?: return false
-        return temperature.boundsInRoot.top > viewport.boundsInRoot.top
+        focus.assertTextDisplayed("Overcast")
     }
 
     /**
@@ -248,21 +139,18 @@ class FocusMemoryFlowTest {
      */
     @Test
     fun settings_restores_the_row_it_was_left_on() {
-        openSettings()
+        focus.openSettings()
 
-        down(3)
-        assertRowSelected("4 Clear tile cache")
+        focus.down(3)
+        focus.assertRowSelected("4 Clear tile cache")
 
-        back()
-        await(homeFirstRow)
-        openSettings()
+        focus.back()
+        focus.await(homeFirstRow)
+        focus.openSettings()
 
-        assertRowSelected("4 Clear tile cache")
+        focus.assertRowSelected("4 Clear tile cache")
         // Row 1 is not the selected row — and it has to exist to be asserted at all.
-        composeRule.onNode(
-            isNotSelected() and hasAnyDescendant(hasText("1 Refresh interval: 1 hour")),
-            useUnmergedTree = true,
-        ).assertIsNotSelected()
+        focus.assertRowNotSelected("1 Refresh interval: 1 hour")
     }
 
     /**
@@ -272,20 +160,20 @@ class FocusMemoryFlowTest {
     @Test
     fun locations_restores_the_row_it_was_left_on() {
         runBlocking { locations.addCanberra() }
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong", substring = true)
+        focus.press(KeyEvent.KEYCODE_STAR)
+        focus.await("1 Wollongong", substring = true)
 
-        down(1)
-        assertRowSelected("2 Canberra, Australian Capital Territory")
+        focus.down(1)
+        focus.assertRowSelected("2 Canberra, Australian Capital Territory")
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong", substring = true)
+        focus.back()
+        focus.await(homeFirstRow)
+        focus.press(KeyEvent.KEYCODE_STAR)
+        focus.await("1 Wollongong", substring = true)
 
-        assertRowSelected("2 Canberra, Australian Capital Territory")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("2 Canberra, Australian Capital Territory · Active")
+        focus.assertRowSelected("2 Canberra, Australian Capital Territory")
+        focus.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        focus.await("2 Canberra, Australian Capital Territory · Active")
     }
 
     /**
@@ -295,19 +183,19 @@ class FocusMemoryFlowTest {
      */
     @Test
     fun about_restores_the_paragraph_it_was_left_on() {
-        openAbout()
+        focus.openAbout()
 
-        down(2)
-        assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
+        focus.down(2)
+        focus.assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
 
-        back()
-        await(settingsFirstRow, substring = true)
+        focus.back()
+        focus.await(settingsFirstRow, substring = true)
 
         // Settings kept its own highlight on the About row, so OK reopens About.
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("This app requests no phone permissions.")
+        focus.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        focus.await("This app requests no phone permissions.")
 
-        assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
+        focus.assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
     }
 
     /**
@@ -317,34 +205,34 @@ class FocusMemoryFlowTest {
      */
     @Test
     fun today_and_week_restore_the_row_they_were_left_on() {
-        seedFourRowDay()
+        focus.seedFourRowDay(locations, forecastDao, clock)
 
-        press(KeyEvent.KEYCODE_1)
-        await("Today")
-        await("32.0°", substring = true)
-        down(3)
-        assertRowSelected("4 am · 35.0°", substring = true)
+        focus.press(KeyEvent.KEYCODE_1)
+        focus.await("Today")
+        focus.await("32.0°", substring = true)
+        focus.down(3)
+        focus.assertRowSelected("4 am · 35.0°", substring = true)
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_1)
-        await("Today")
-        await("35.0°", substring = true)
-        assertRowSelected("4 am · 35.0°", substring = true)
+        focus.back()
+        focus.await(homeFirstRow)
+        focus.press(KeyEvent.KEYCODE_1)
+        focus.await("Today")
+        focus.await("35.0°", substring = true)
+        focus.assertRowSelected("4 am · 35.0°", substring = true)
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_2)
-        await("Week")
-        await("Today · 20°/8°")
-        down(3)
-        assertRowSelected("Thu · 23°/11°")
+        focus.back()
+        focus.await(homeFirstRow)
+        focus.press(KeyEvent.KEYCODE_2)
+        focus.await("Week")
+        focus.await("Today · 20°/8°")
+        focus.down(3)
+        focus.assertRowSelected("Thu · 23°/11°")
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_2)
-        await("Week")
-        await("Thu · 23°/11°")
-        assertRowSelected("Thu · 23°/11°")
+        focus.back()
+        focus.await(homeFirstRow)
+        focus.press(KeyEvent.KEYCODE_2)
+        focus.await("Week")
+        focus.await("Thu · 23°/11°")
+        focus.assertRowSelected("Thu · 23°/11°")
     }
 }

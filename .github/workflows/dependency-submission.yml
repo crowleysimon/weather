@@ -1,0 +1,41 @@
+name: Dependency Submission (Gradle)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Only this job can submit a dependency snapshot. All other CI permissions
+# are unaffected. Fork pull requests remain read-only under GitHub's policy.
+permissions:
+  contents: write
+
+jobs:
+  submit-gradle:
+    # Fork pull requests cannot submit snapshots with their read-only token.
+    # Main pushes and same-repository pull requests still fail on real errors.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v4
+        with:
+          path: weather
+
+      # settings.gradle.kts requires this public repository at ../family-ui.
+      - name: Check out family-ui
+        uses: actions/checkout@v4
+        with:
+          repository: crowleysimon/family-ui
+          path: family-ui
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Generate and submit the dependency graph
+        uses: gradle/actions/dependency-submission@v4
+        with:
+          build-root-directory: weather
