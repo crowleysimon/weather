@@ -1,20 +1,18 @@
 package com.crowleysimon.weather
 
-import android.view.KeyEvent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.assertIsDisplayed
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -44,8 +42,12 @@ class MainActivityFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val home = HomeRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -81,7 +83,7 @@ class MainActivityFlowTest {
         var last = -1
         var stable = 0
         while (stable < 3) {
-            composeRule.waitForIdle()
+            activityRobot.waitForIdle()
             val now = refresher.refreshAllCalls
             if (now == last) {
                 stable++
@@ -95,9 +97,7 @@ class MainActivityFlowTest {
 
     @Test
     fun home_renders_seeded_forecast_from_the_real_graph() {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("9.7°")
         composeRule.onNodeWithText("Wollongong, New South Wales").assertIsDisplayed()
         composeRule.onNodeWithText("9.7°").assertIsDisplayed()
         composeRule.onNodeWithText("Overcast").assertIsDisplayed()
@@ -106,9 +106,9 @@ class MainActivityFlowTest {
 
     @Test
     fun call_key_triggers_a_refresh() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_CALL)
+        home.refresh(settle = false)
 
-        composeRule.waitUntil(timeoutMillis = 5_000) {
+        activityRobot.waitUntil(timeoutMillis = 5_000) {
             refresher.refreshAllCalls >= 1
         }
         assertEquals("a single Call must refresh exactly once", 1, settledRefreshCount())
@@ -116,47 +116,33 @@ class MainActivityFlowTest {
 
     @Test
     fun pound_cycles_the_active_location_through_the_real_graph() {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Wollongong, New South Wales").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("Wollongong, New South Wales")
         runBlocking { locations.addCanberra() }
 
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_POUND)
+        home.cycleLocation(settle = false)
 
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Canberra, Australian Capital Territory").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("Canberra, Australian Capital Territory", timeoutMillis = 5_000)
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
     }
 
     @Test
     fun digit_one_opens_today_and_back_returns_home() {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Wollongong, New South Wales").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("Wollongong, New South Wales")
 
+        // Compose root key input is intentional here; do not substitute activity dispatch.
         composeRule.onRoot().performKeyInput { pressKey(Key.One) }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Today").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("Today", timeoutMillis = 5_000)
 
-        composeRule.activityRule.scenario.onActivity { activity ->
-            activity.onBackPressedDispatcher.onBackPressed()
-        }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.back()
+        activityRobot.await("9.7°", timeoutMillis = 5_000)
     }
 
     @Test
     fun digit_three_opens_radar() {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Wollongong, New South Wales").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("Wollongong, New South Wales")
 
+        // Compose root key input is intentional here; do not substitute activity dispatch.
         composeRule.onRoot().performKeyInput { pressKey(Key.Three) }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Radar").fetchSemanticsNodes().isNotEmpty()
-        }
+        activityRobot.await("Radar", timeoutMillis = 5_000)
     }
 }

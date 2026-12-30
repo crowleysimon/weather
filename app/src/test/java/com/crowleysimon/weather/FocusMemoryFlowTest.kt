@@ -2,14 +2,7 @@ package com.crowleysimon.weather
 
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isNotSelected
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.data.DailyEntity
@@ -20,7 +13,10 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.MutableTestClock
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.LocationsRobot
+import com.crowleysimon.weather.testing.robots.SettingsRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -63,8 +59,14 @@ class FocusMemoryFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val home = HomeRobot(activityRobot)
+    private val locationsScreen = LocationsRobot(activityRobot)
+    private val settingsScreen = SettingsRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -89,57 +91,26 @@ class FocusMemoryFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        await(homeFirstRow)
+        home.awaitReady()
     }
 
-    // ---------------------------------------------------------------- helpers
-
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
-    private fun down(times: Int) = repeat(times) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
+    private fun down(times: Int) = repeat(times) { activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN) }
 
     /**
-     * Asserts *which* row the list has selected, through the `Selected` semantics
-     * `FocusableRow` publishes for `index == selectedIndex && hasFocus`.
+     * True while the current-conditions headline starts below the list's top edge.
+     * boundsInRoot retains the block's position even when the list clips it.
      */
-    private fun assertRowSelected(text: String, substring: Boolean = false) {
-        composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText(text, substring = substring)),
-            useUnmergedTree = true,
-        ).assertIsSelected()
-    }
-
-    private fun openSettings() {
-        press(KeyEvent.KEYCODE_5)
-        await(settingsFirstRow, substring = true)
-    }
-
-    private fun openAbout() {
-        openSettings()
-        down(4)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("This app requests no phone permissions.")
+    private fun conditionsBlockStartsInsideTheList(): Boolean {
+        val viewport = composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
+            .firstOrNull() ?: return false
+        val temperature = composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes()
+            .firstOrNull() ?: return false
+        return temperature.boundsInRoot.top > viewport.boundsInRoot.top
     }
 
     /**
-     * Four hours and four days from an early-morning pinned clock. Four is the
-     * smallest list where Down three times leaves a row that cannot be mistaken for
-     * the first, and the fixed instant keeps both screens' labels off the wall clock.
+     * Four real hourly and daily rows from an early-morning pinned clock. The fixed
+     * instant keeps both read-only screens' labels independent of the wall clock.
      */
     private fun seedFourRowDay() {
         val midnight = LocalDate.of(2026, 9, 21)
@@ -186,15 +157,15 @@ class FocusMemoryFlowTest {
     @Test
     fun home_restores_the_row_it_was_left_on() {
         down(4)
-        assertRowSelected("5 Settings")
+        home.assertRowSelected("5 Settings")
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await(settingsFirstRow, substring = true)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await(settingsFirstRow, substring = true)
 
-        back()
-        await(homeFirstRow)
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
 
-        assertRowSelected("5 Settings")
+        home.assertRowSelected("5 Settings")
     }
 
     /**
@@ -208,19 +179,19 @@ class FocusMemoryFlowTest {
     @Test
     @Config(qualifiers = "w320dp-h620dp")
     fun home_keeps_the_conditions_block_in_view_when_a_restored_row_is_selected() {
-        await("9.7°")
+        activityRobot.await("9.7°")
 
         down(2)
-        assertRowSelected("3 Radar")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("No radar frames")
+        home.assertRowSelected("3 Radar")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("No radar frames")
 
-        back()
-        await(homeFirstRow)
-        composeRule.waitForIdle()
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        activityRobot.waitForIdle()
 
-        assertRowSelected("3 Radar")
-        composeRule.waitUntil(timeoutMillis = 5_000) { conditionsBlockStartsInsideTheList() }
+        home.assertRowSelected("3 Radar")
+        activityRobot.waitUntil(timeoutMillis = 5_000) { conditionsBlockStartsInsideTheList() }
         assertTrue(
             "the conditions block must not be dragged above the list viewport",
             conditionsBlockStartsInsideTheList(),
@@ -229,40 +200,23 @@ class FocusMemoryFlowTest {
     }
 
     /**
-     * True while the current-conditions headline starts below the list's top edge.
-     * `boundsInRoot` keeps the block's real position even when the list clips it,
-     * so a block dragged off the top reads as "above the viewport" rather than
-     * merely "not displayed".
-     */
-    private fun conditionsBlockStartsInsideTheList(): Boolean {
-        val viewport = composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
-            .firstOrNull() ?: return false
-        val temperature = composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes()
-            .firstOrNull() ?: return false
-        return temperature.boundsInRoot.top > viewport.boundsInRoot.top
-    }
-
-    /**
      * Settings to row 4, Back to Home, back in through the real digit — the row must
      * still be the highlighted one, and row 1 must not be.
      */
     @Test
     fun settings_restores_the_row_it_was_left_on() {
-        openSettings()
+        settingsScreen.openSettings()
 
         down(3)
-        assertRowSelected("4 Clear tile cache")
+        settingsScreen.assertRowSelected("4 Clear tile cache")
 
-        back()
-        await(homeFirstRow)
-        openSettings()
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        settingsScreen.openSettings()
 
-        assertRowSelected("4 Clear tile cache")
+        settingsScreen.assertRowSelected("4 Clear tile cache")
         // Row 1 is not the selected row — and it has to exist to be asserted at all.
-        composeRule.onNode(
-            isNotSelected() and hasAnyDescendant(hasText("1 Refresh interval: 1 hour")),
-            useUnmergedTree = true,
-        ).assertIsNotSelected()
+        settingsScreen.assertRowNotSelected("1 Refresh interval: 1 hour")
     }
 
     /**
@@ -272,20 +226,18 @@ class FocusMemoryFlowTest {
     @Test
     fun locations_restores_the_row_it_was_left_on() {
         runBlocking { locations.addCanberra() }
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong", substring = true)
+        locationsScreen.openLocations("1 Wollongong", substring = true)
 
         down(1)
-        assertRowSelected("2 Canberra, Australian Capital Territory")
+        locationsScreen.assertRowSelected("2 Canberra, Australian Capital Territory", substring = false)
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong", substring = true)
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        locationsScreen.openLocations("1 Wollongong", substring = true)
 
-        assertRowSelected("2 Canberra, Australian Capital Territory")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("2 Canberra, Australian Capital Territory · Active")
+        locationsScreen.assertRowSelected("2 Canberra, Australian Capital Territory", substring = false)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("2 Canberra, Australian Capital Territory · Active")
     }
 
     /**
@@ -295,19 +247,19 @@ class FocusMemoryFlowTest {
      */
     @Test
     fun about_restores_the_paragraph_it_was_left_on() {
-        openAbout()
+        settingsScreen.openAbout()
 
         down(2)
-        assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
+        settingsScreen.assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
 
-        back()
-        await(settingsFirstRow, substring = true)
+        activityRobot.back()
+        activityRobot.await(settingsFirstRow, substring = true)
 
         // Settings kept its own highlight on the About row, so OK reopens About.
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("This app requests no phone permissions.")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("This app requests no phone permissions.")
 
-        assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
+        settingsScreen.assertRowSelected("Radar data © Bureau of Meteorology", substring = true)
     }
 
     /**
@@ -319,32 +271,28 @@ class FocusMemoryFlowTest {
     fun today_and_week_restore_the_row_they_were_left_on() {
         seedFourRowDay()
 
-        press(KeyEvent.KEYCODE_1)
-        await("Today")
-        await("32.0°", substring = true)
+        home.openToday()
+        activityRobot.await("32.0°", substring = true)
         down(3)
-        assertRowSelected("4 am · 35.0°", substring = true)
+        home.assertRowSelected("4 am · 35.0°", substring = true)
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_1)
-        await("Today")
-        await("35.0°", substring = true)
-        assertRowSelected("4 am · 35.0°", substring = true)
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        home.openToday()
+        activityRobot.await("35.0°", substring = true)
+        home.assertRowSelected("4 am · 35.0°", substring = true)
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_2)
-        await("Week")
-        await("Today · 20°/8°")
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        home.openWeek()
+        activityRobot.await("Today · 20°/8°")
         down(3)
-        assertRowSelected("Thu · 23°/11°")
+        home.assertRowSelected("Thu · 23°/11°")
 
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_2)
-        await("Week")
-        await("Thu · 23°/11°")
-        assertRowSelected("Thu · 23°/11°")
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        home.openWeek()
+        activityRobot.await("Thu · 23°/11°")
+        home.assertRowSelected("Thu · 23°/11°")
     }
 }

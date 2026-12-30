@@ -5,11 +5,6 @@ import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.data.DailyEntity
@@ -20,7 +15,9 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.MutableTestClock
 import com.crowleysimon.weather.testing.SAMPLE_SEED_INSTANT
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.SettingsRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
 import com.crowleysimon.weather.ui.screens.licences.LICENCE_ENTRIES
 import com.crowleysimon.weather.ui.screens.licences.LicenceKind
@@ -83,8 +80,13 @@ class ReadOnlyScreensFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val home = HomeRobot(activityRobot)
+    private val settingsScreen = SettingsRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -113,49 +115,15 @@ class ReadOnlyScreensFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!, clock)
         }
-        await(homeFirstRow)
+        home.awaitReady()
     }
 
-    // ---------------------------------------------------------------- helpers
+    private fun down(times: Int) = repeat(times) { activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN) }
 
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
         composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
-    private fun down(times: Int) = repeat(times) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    /**
-     * Asserts *which* row the list has selected, through the `Selected` semantics
-     * `FocusableRow` publishes for `index == selectedIndex && hasFocus`. The
-     * `isSelected()` filter keeps the match unique even when [text] also appears in
-     * another row's subtitle.
-     */
-    private fun assertRowSelected(text: String) {
-        composeRule.onNode(isSelected() and hasAnyDescendant(hasText(text, substring = true)), useUnmergedTree = true)
-            .assertIsSelected()
-    }
-
-    /** The version line About builds from the real package manager. */
-    private fun aboutVersionText(): String {
-        val activity = composeRule.activity
-        val versionName = runCatching {
-            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
-        }.getOrNull() ?: "?"
-        return activity.getString(R.string.about_version, versionName)
-    }
+            .fetchSemanticsNodes()
+            .isNotEmpty()
 
     // ------------------------------------------------------------------ today
 
@@ -167,15 +135,14 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun today_renders_its_hours_and_ok_does_nothing() {
-        press(KeyEvent.KEYCODE_1)
-        await("Today")
+        home.openToday()
         // Only the seeded forecast's first hour carries this chance.
-        await("· 35%", substring = true)
+        activityRobot.await("· 35%", substring = true)
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        assertTrue("OK must not leave the read-only Today screen", matches("Today"))
-        assertTrue("OK must not go back to Home either", !matches(homeFirstRow))
+        assertTrue("OK must not leave the read-only Today screen", textExists("Today"))
+        assertTrue("OK must not go back to Home either", !textExists(homeFirstRow))
     }
 
     /**
@@ -209,22 +176,21 @@ class ReadOnlyScreensFlowTest {
             )
         }
 
-        press(KeyEvent.KEYCODE_1)
-        await("Today")
-        await("31.0°", substring = true)
+        home.openToday()
+        activityRobot.await("31.0°", substring = true)
 
-        assertRowSelected("31.0°")
+        settingsScreen.assertRowSelected("31.0°")
         down(1)
-        assertRowSelected("32.0°")
-        press(KeyEvent.KEYCODE_DPAD_UP)
-        assertRowSelected("31.0°")
+        settingsScreen.assertRowSelected("32.0°")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
+        settingsScreen.assertRowSelected("31.0°")
 
         // Twenty rows cannot fit the 360 × 800 viewport: walk the highlight far
         // enough that the first row is scrolled out of the lazy list.
         down(17)
         assertTrue(
             "Today's first row must scroll out of the viewport after enough Downs",
-            !matches("31.0°", substring = true),
+            !textExists("31.0°", substring = true),
         )
     }
 
@@ -235,13 +201,12 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun week_marks_todays_row_and_ok_does_nothing() {
-        press(KeyEvent.KEYCODE_2)
-        await("Week")
-        await("Today · 20°/8°")
+        home.openWeek()
+        activityRobot.await("Today · 20°/8°")
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        assertTrue("OK must not leave the read-only Week screen", matches("Week"))
+        assertTrue("OK must not leave the read-only Week screen", textExists("Week"))
         composeRule.onNodeWithText("Today · 20°/8°").assertIsDisplayed()
     }
 
@@ -252,16 +217,15 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun down_and_up_move_the_selection_through_weeks_days() {
-        press(KeyEvent.KEYCODE_2)
-        await("Week")
-        await("Today · 20°/8°")
+        home.openWeek()
+        activityRobot.await("Today · 20°/8°")
         composeRule.onNodeWithText("Today · 20°/8°").assertIsDisplayed()
 
-        assertRowSelected("20°/8°")
+        settingsScreen.assertRowSelected("20°/8°")
         down(1)
-        assertRowSelected("21°/9°")
-        press(KeyEvent.KEYCODE_DPAD_UP)
-        assertRowSelected("20°/8°")
+        settingsScreen.assertRowSelected("21°/9°")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
+        settingsScreen.assertRowSelected("20°/8°")
     }
 
     /**
@@ -296,23 +260,23 @@ class ReadOnlyScreensFlowTest {
             )
         }
 
-        press(KeyEvent.KEYCODE_2)
-        await("Today · 20°/8°")
+        home.openWeek()
+        activityRobot.await("Today · 20°/8°")
 
         // Local midnight passes while the screen stays open. Nothing upstream
         // re-emits; the ticker has to run for the marker to move.
         clock.set(tuesday.plusSeconds(60))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
-        composeRule.waitForIdle()
+        activityRobot.waitForIdle()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the Today marker follows the clock onto the 22nd",
             timeoutMillis = 10_000,
-        ) { matches("Today · 21°/9°") }
+        ) { textExists("Today · 21°/9°") }
         composeRule.onNodeWithText("Today · 21°/9°").assertIsDisplayed()
         assertTrue(
             "the 21st must lose the Today marker once local midnight has passed",
-            !matches("Today · 20°/8°"),
+            !textExists("Today · 20°/8°"),
         )
         // Days before today drop out of the week once the local day rolls over, so
         // the superseded row is gone from the list rather than merely unlabelled.
@@ -323,14 +287,14 @@ class ReadOnlyScreensFlowTest {
     @Test
     fun the_read_only_screens_say_so_when_there_is_no_forecast() {
         runBlocking { forecastDao.deleteForecastFor(locations.allActive().single().id) }
-        await("No forecast yet")
+        activityRobot.await("No forecast yet")
 
-        press(KeyEvent.KEYCODE_1)
-        await("No hours to show")
-        back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_2)
-        await("No forecast yet")
+        activityRobot.press(KeyEvent.KEYCODE_1)
+        activityRobot.await("No hours to show")
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
+        activityRobot.press(KeyEvent.KEYCODE_2)
+        activityRobot.await("No forecast yet")
     }
 
     // ---------------------------------------------------------------- settings
@@ -343,8 +307,8 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun settings_renders_all_six_rows_with_labels_and_defaults() {
-        press(KeyEvent.KEYCODE_5)
-        await("1 Refresh interval: 1 hour")
+        settingsScreen.openSettings()
+        activityRobot.await("1 Refresh interval: 1 hour")
 
         composeRule.onNodeWithText("1 Refresh interval: 1 hour").assertIsDisplayed()
         composeRule.onNodeWithText("2 Hint bar: Default").assertIsDisplayed()
@@ -358,13 +322,13 @@ class ReadOnlyScreensFlowTest {
 
     @Test
     fun back_from_about_returns_to_settings_and_then_home() {
-        openAbout()
+        settingsScreen.openAbout()
         composeRule.onNodeWithText("This app requests no phone permissions.").assertIsDisplayed()
 
-        back()
-        await("Refresh interval:", substring = true)
-        back()
-        await(homeFirstRow)
+        activityRobot.back()
+        activityRobot.await("Refresh interval:", substring = true)
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
     }
 
     /**
@@ -375,9 +339,9 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun about_renders_its_paragraphs_version_and_no_permissions_line() {
-        openAbout()
+        settingsScreen.openAbout()
 
-        val activity = composeRule.activity
+        val activity = activityRobot.activity
         listOf(
             R.string.about_intro,
             R.string.about_data,
@@ -386,8 +350,9 @@ class ReadOnlyScreensFlowTest {
         ).forEach { id ->
             composeRule.onNodeWithText(activity.getString(id)).assertIsDisplayed()
         }
-        composeRule.onNodeWithText(aboutVersionText()).assertIsDisplayed()
-        composeRule.onNodeWithText(activity.getString(R.string.about_no_permissions)).assertIsDisplayed()
+        composeRule.onNodeWithText(settingsScreen.aboutVersionText()).assertIsDisplayed()
+        composeRule.onNodeWithText(activity.getString(R.string.about_no_permissions))
+            .assertIsDisplayed()
     }
 
     /**
@@ -398,41 +363,33 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun ok_and_enter_leave_about_untouched() {
-        openAbout()
-        assertRowSelected("A small, private weather app built for keypad phones.")
+        settingsScreen.openAbout()
+        settingsScreen.assertRowSelected("A small, private weather app built for keypad phones.")
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        assertTrue("OK must not leave the read-only About screen", matches("About"))
+        assertTrue("OK must not leave the read-only About screen", textExists("About"))
         composeRule.onNodeWithText("This app requests no phone permissions.").assertIsDisplayed()
 
-        press(KeyEvent.KEYCODE_ENTER)
+        activityRobot.press(KeyEvent.KEYCODE_ENTER)
 
-        assertTrue("Enter must not leave the read-only About screen", matches("About"))
+        assertTrue("Enter must not leave the read-only About screen", textExists("About"))
         composeRule.onNodeWithText("This app requests no phone permissions.").assertIsDisplayed()
-    }
-
-    private fun openAbout() {
-        press(KeyEvent.KEYCODE_5)
-        await("Refresh interval:", substring = true)
-        down(4)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("This app requests no phone permissions.")
     }
 
     // --------------------------------------------------------------- licences
 
     @Test
     fun ok_on_a_library_row_opens_its_project_url() {
-        openLicences()
+        settingsScreen.openLicences()
         val entry = LICENCE_ENTRIES.first()
         // Row 1 is the first licence kind; the library rows follow the three kinds.
         down(LicenceKind.entries.size)
-        await(entry.name, substring = true)
+        activityRobot.await(entry.name, substring = true)
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = shadowOf(composeRule.activity).nextStartedActivity
+        val started = shadowOf(activityRobot.activity).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, started.action)
         assertEquals(entry.url, started.dataString)
     }
@@ -440,12 +397,12 @@ class ReadOnlyScreensFlowTest {
     /** A kind row opens the bundled full text instead — same key, different destination. */
     @Test
     fun ok_on_a_kind_row_opens_the_bundled_text_not_a_browser() {
-        openMitText()
+        settingsScreen.openMitText()
 
-        await("Permission is hereby granted, free of charge", substring = true)
+        activityRobot.await("Permission is hereby granted, free of charge", substring = true)
         assertNull(
             "a licence kind must not leave the app",
-            shadowOf(composeRule.activity).nextStartedActivity,
+            shadowOf(activityRobot.activity).nextStartedActivity,
         )
     }
 
@@ -457,20 +414,20 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun licences_lists_every_kind_and_every_library_entry() {
-        openLicences()
+        settingsScreen.openLicences()
         val count = "${LICENCE_ENTRIES.size} libraries"
-        await(count, substring = true)
+        activityRobot.await(count, substring = true)
         composeRule.onNodeWithText(count, substring = true).assertIsDisplayed()
 
         val expectedRows = LicenceKind.entries.map { it.label } +
             LICENCE_ENTRIES.sortedBy { it.name.lowercase() }.map { it.name }
         expectedRows.forEachIndexed { index, title ->
             if (index > 0) down(1)
-            composeRule.waitUntil(
+            activityRobot.waitUntil(
                 conditionDescription = "the licences list renders the row \"$title\"",
                 timeoutMillis = 10_000,
-            ) { matches(title) }
-            assertRowSelected(title)
+            ) { textExists(title) }
+            settingsScreen.assertRowSelected(title)
         }
     }
 
@@ -485,46 +442,30 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun an_unknown_licence_id_says_the_text_is_unavailable() {
-        composeRule.activityRule.scenario.onActivity { activity ->
+        activityRobot.onActivity { activity ->
             activity.setContent {
                 WeatherTheme {
                     LicenceTextScreen(licenceId = "no-such-licence", onClose = {})
                 }
             }
         }
-        composeRule.waitForIdle()
+        activityRobot.waitForIdle()
 
         composeRule.onNodeWithText("Licence text unavailable").assertIsDisplayed()
         assertTrue(
             "an unknown id must not render a licence body",
-            !matches("Permission is hereby granted", substring = true),
+            !textExists("Permission is hereby granted", substring = true),
         )
     }
 
     @Test
     fun settingsToLicencesToLicenceTextUnwindsCleanlyBackToHome() {
-        openMitText()
-        press(KeyEvent.KEYCODE_BACK)
-        await("MIT License")
-        press(KeyEvent.KEYCODE_BACK)
-        await("Refresh interval:", substring = true)
-        press(KeyEvent.KEYCODE_BACK)
-        await(homeFirstRow)
-    }
-
-    private fun openLicences() {
-        press(KeyEvent.KEYCODE_5)
-        await("Refresh interval:", substring = true)
-        down(5)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("MIT License")
-    }
-
-    private fun openMitText() {
-        openLicences()
-        // Row 2 is the MIT licence; OK opens its body as its own screen.
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Permission is hereby granted, free of charge", substring = true)
+        settingsScreen.openMitText()
+        activityRobot.press(KeyEvent.KEYCODE_BACK)
+        activityRobot.await("MIT License")
+        activityRobot.press(KeyEvent.KEYCODE_BACK)
+        activityRobot.await("Refresh interval:", substring = true)
+        activityRobot.press(KeyEvent.KEYCODE_BACK)
+        activityRobot.await(homeFirstRow)
     }
 }
