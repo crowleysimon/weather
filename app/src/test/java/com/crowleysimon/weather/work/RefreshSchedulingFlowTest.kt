@@ -1,10 +1,22 @@
 package com.crowleysimon.weather.work
 
 import android.content.Context
+import android.os.SystemClock
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.crowleysimon.weather.MainActivity
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.settings.SettingsStore
@@ -12,19 +24,18 @@ import com.crowleysimon.weather.testing.ForecastTestServer
 import com.crowleysimon.weather.testing.TestOpenMeteo
 import com.crowleysimon.weather.testing.addSample
 import com.crowleysimon.weather.testing.realForecastFixture
-import com.crowleysimon.weather.testing.robots.work.RefreshScreenRobot
-import com.crowleysimon.weather.testing.robots.work.RefreshWorkRobot
-import com.crowleysimon.weather.testing.robots.work.TestRefreshWorkManager
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -60,7 +71,7 @@ class RefreshSchedulingFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val refreshScreen = RefreshScreenRobot()
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -79,7 +90,7 @@ class RefreshSchedulingFlowTest {
 
     private lateinit var context: Context
     private lateinit var server: ForecastTestServer
-    private lateinit var refreshWork: RefreshWorkRobot
+    private lateinit var workManager: WorkManager
 
     @Before
     fun setUp() {
@@ -87,13 +98,21 @@ class RefreshSchedulingFlowTest {
         context = ApplicationProvider.getApplicationContext()
         server = ForecastTestServer()
         openMeteo.server = server
-        TestRefreshWorkManager.initialize(context, workerFactory)
-        refreshWork = RefreshWorkRobot(context, refreshScreen)
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder()
+                .setMinimumLoggingLevel(android.util.Log.DEBUG)
+                .setExecutor(SynchronousExecutor())
+                // Exactly what WeatherApplication hands to WorkManager.
+                .setWorkerFactory(workerFactory)
+                .build(),
+        )
+        workManager = WorkManager.getInstance(context)
         runBlocking {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        refreshScreen.awaitInitialForecast()
+        await("9.7°")
     }
 
     @After
@@ -103,6 +122,29 @@ class RefreshSchedulingFlowTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private fun await(text: String) {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /**
+     * Polls a `WorkInfo` until it reaches a terminal state, idling the looper between
+     * reads. A fixed sleep then assert would be a race (guidelines §6); this is the
+     * condition-based wait they ask for, and the read is the real WorkManager
+     * database rather than a test double's field.
+     */
+    private fun awaitFinished(id: UUID, what: String): WorkInfo {
+        val deadline = SystemClock.uptimeMillis() + 30_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val info = workManager.getWorkInfoById(id).get()
+            if (info != null && info.state.isFinished) return info
+            composeRule.waitForIdle()
+        }
+        fail("timed out waiting for the refresh work to finish: $what")
+        error("unreachable")
+    }
 
     private fun storedTemperature(): Double? = runBlocking {
         forecasts.observeCurrent(locations.allActive().first().id).first()?.temperatureC
@@ -130,11 +172,14 @@ class RefreshSchedulingFlowTest {
     fun the_interval_the_user_chooses_becomes_the_periodic_request() {
         runBlocking { settings.setRefreshIntervalHours(6) }
 
-        refreshWork.schedule(
+        WorkManagerRefreshScheduler(context).schedule(
             runBlocking { settings.refreshIntervalHours.first() },
         )
 
-        val info = refreshWork.uniqueRefreshWork().single()
+        val info = workManager
+            .getWorkInfosForUniqueWork(WorkManagerRefreshScheduler.REFRESH_WORK_NAME)
+            .get()
+            .single()
         assertEquals(6 * 60 * 60 * 1000L, info.periodicityInfo?.repeatIntervalMillis)
     }
 
@@ -150,13 +195,15 @@ class RefreshSchedulingFlowTest {
     @Test
     fun workmanager_runs_the_refresh_worker_and_its_rows_reach_room_and_the_screen() {
         server.enqueue(realForecastFixture())
-        val request = refreshWork.enqueueRefresh()
+        val request = OneTimeWorkRequestBuilder<RefreshWorker>().build()
 
-        val info = refreshWork.awaitFinished(request.id, "a successful refresh")
+        workManager.enqueue(request)
+
+        val info = awaitFinished(request.id, "a successful refresh")
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
         assertEquals(8.7, storedTemperature()!!, 0.001)
-        refreshScreen.awaitRefreshedForecast()
-        refreshScreen.assertTemperatureDisplayed(8.7)
+        await("8.7°")
+        composeRule.onNodeWithText("8.7°").assertIsDisplayed()
     }
 
     /**
@@ -173,9 +220,11 @@ class RefreshSchedulingFlowTest {
     @Test
     fun a_failed_run_is_rescheduled_for_a_retry_and_keeps_the_last_good_reading() {
         server.enqueueError()
-        val request = refreshWork.enqueueRefresh()
+        val request = OneTimeWorkRequestBuilder<RefreshWorker>().build()
 
-        val info = refreshWork.awaitRescheduled(request.id)
+        workManager.enqueue(request)
+
+        val info = awaitRescheduled(request.id)
         assertTrue(
             "a failed refresh must be retried, not completed: state was ${info.state}",
             info.runAttemptCount > 0,
@@ -187,9 +236,9 @@ class RefreshSchedulingFlowTest {
         assertEquals(9.7, storedTemperature()!!, 0.001)
         assertTrue(
             "the last good reading must survive a failed background run",
-            refreshScreen.hasReading(9.7),
+            composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes().isNotEmpty(),
         )
-        refreshWork.stopRetrying(request)
+        stopRetrying(request)
     }
 
     /**
@@ -200,28 +249,61 @@ class RefreshSchedulingFlowTest {
     @Test
     fun the_next_run_after_a_failure_recovers_and_the_screen_follows() {
         server.enqueueError()
-        val failed = refreshWork.enqueueRefresh()
-        refreshWork.awaitRescheduled(failed.id)
+        val failed = OneTimeWorkRequestBuilder<RefreshWorker>().build()
+        workManager.enqueue(failed)
+        awaitRescheduled(failed.id)
         // The test driver re-runs a retry immediately rather than after the backoff
         // delay, so the failing item is taken off the queue before the recovery run
         // starts; otherwise the two would race for the queued responses.
-        refreshWork.stopRetrying(failed)
+        stopRetrying(failed)
 
         server.enqueue(realForecastFixture())
-        val retry = refreshWork.enqueueRefresh()
+        val retry = OneTimeWorkRequestBuilder<RefreshWorker>().build()
+        workManager.enqueue(retry)
 
-        val info = refreshWork.awaitFinished(retry.id, "a successful retry")
+        val info = awaitFinished(retry.id, "a successful retry")
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
         assertEquals(8.7, storedTemperature()!!, 0.001)
-        refreshScreen.awaitRefreshedForecast()
+        await("8.7°")
     }
 
     /** The production scheduler requires a usable connection, without restricting data to Wi-Fi. */
     @Test
     fun the_scheduled_refresh_requires_a_connection() {
-        refreshWork.schedule(3)
+        WorkManagerRefreshScheduler(context).schedule(3)
 
-        val constraints = refreshWork.uniqueRefreshWork().single().constraints
+        val constraints = workManager
+            .getWorkInfosForUniqueWork(WorkManagerRefreshScheduler.REFRESH_WORK_NAME)
+            .get()
+            .single()
+            .constraints
         assertEquals(NetworkType.CONNECTED, constraints.requiredNetworkType)
+    }
+
+    /**
+     * `Result.retry()` puts the work back on the queue without ever reaching a
+     * terminal state, so the wait above has to look for the *second attempt* instead
+     * of polling for a finished state that will never come.
+     */
+    private fun awaitRescheduled(id: UUID): WorkInfo {
+        val deadline = SystemClock.uptimeMillis() + 30_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val info = workManager.getWorkInfoById(id).get()
+            if (info != null && info.runAttemptCount > 0) return info
+            composeRule.waitForIdle()
+        }
+        fail("timed out waiting for the failed refresh to be rescheduled")
+        error("unreachable")
+    }
+
+    /** Takes a retrying work item off the queue so a test can move on deterministically. */
+    private fun stopRetrying(request: OneTimeWorkRequest) {
+        workManager.cancelWorkById(request.id).result.get()
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (workManager.getWorkInfoById(request.id).get()?.state == WorkInfo.State.CANCELLED) return
+            composeRule.waitForIdle()
+        }
+        fail("timed out cancelling the retrying refresh")
     }
 }

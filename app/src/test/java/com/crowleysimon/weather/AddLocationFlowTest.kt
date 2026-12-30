@@ -4,6 +4,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.settings.SettingsStore
@@ -11,10 +17,11 @@ import com.crowleysimon.weather.testing.ForecastTestServer
 import com.crowleysimon.weather.testing.TestOpenMeteo
 import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addSample
+import com.crowleysimon.weather.testing.assertHintBarHidden
 import com.crowleysimon.weather.testing.realForecastFixture
 import com.crowleysimon.weather.testing.realGeocodeFixture
+import com.crowleysimon.weather.testing.robots.AddLocationRobot
 import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
-import com.crowleysimon.weather.testing.robots.addlocationflow.AddLocationRobot
 import com.crowleysimon.weather.testing.saveSample
 import com.crowleysimon.weather.ui.screens.addlocation.AddLocationViewModel
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -102,7 +109,16 @@ class AddLocationFlowTest {
         server.close()
     }
 
-    // ------------------------------------------------------- persisted fixtures
+    // ------------------------------------------------------- local helpers
+
+    private fun await(text: String, substring: Boolean = false) {
+        activityRobot.await(text, substring = substring, timeoutMillis = 15_000)
+    }
+
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
+        composeRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
 
     private fun savedNames(): List<String> = runBlocking { locations.observeAll().first().map { it.name } }
 
@@ -128,14 +144,14 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
-        addLocation.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
 
-        addLocation.assertTextDisplayed(addTitle)
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
         assertTrue(
             "the Locations screen must not open behind the IME",
-            !addLocation.matches("1 Wollongong, New South Wales", substring = true),
+            !textExists("1 Wollongong, New South Wales", substring = true),
         )
     }
 
@@ -143,14 +159,14 @@ class AddLocationFlowTest {
     @Test
     fun leaving_the_screen_restores_the_global_shortcuts() {
         addLocation.openFromHome()
-        addLocation.press(KeyEvent.KEYCODE_STAR)
-        addLocation.assertTextDisplayed(addTitle)
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
 
-        addLocation.back()
-        addLocation.await("No saved location")
+        activityRobot.back()
+        await("No saved location")
 
-        addLocation.press(KeyEvent.KEYCODE_STAR)
-        addLocation.await("No saved locations")
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
+        await("No saved locations")
     }
 
     // ------------------------------------------------------------------- saving
@@ -162,14 +178,14 @@ class AddLocationFlowTest {
         // Saving triggers a real refresh, so the server needs a forecast queued too.
         server.enqueue(realForecastFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.await(secondResult)
+        await(firstResult)
+        await(secondResult)
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // Back on Home: its first row is "1 Today" again now a location exists.
-        addLocation.await("1 Today")
-        assertTrue("the screen must close after saving", !addLocation.matches(addTitle))
+        await("1 Today")
+        assertTrue("the screen must close after saving", !textExists(addTitle))
         assertEquals(listOf("Wollongong"), savedNames())
         val id = runBlocking { locations.allActive().single().id }
         addLocation.awaitPersisted("the saved location to become active") {
@@ -184,14 +200,14 @@ class AddLocationFlowTest {
         server.enqueue(realGeocodeFixture())
         server.enqueue(realForecastFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.await(secondResult)
+        await(firstResult)
+        await(secondResult)
 
         // Down from the field hands focus to the results list; Down again moves to
         // the second row, so OK must save *that* one and not the first.
-        addLocation.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        addLocation.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // The save is written off the key press's stack; poll with idling between
         // reads so the assertion sees the write instead of racing it.
@@ -213,12 +229,12 @@ class AddLocationFlowTest {
         server.enqueue(realGeocodeFixture())
         server.enqueue(realForecastFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
-        addLocation.clickText(firstResult)
+        composeRule.onNodeWithText(firstResult).performClick()
 
-        addLocation.await("1 Today")
-        assertTrue("the screen must close after a tap-save", !addLocation.matches(addTitle))
+        await("1 Today")
+        assertTrue("the screen must close after a tap-save", !textExists(addTitle))
         assertEquals(listOf("Wollongong"), savedNames())
     }
 
@@ -233,9 +249,9 @@ class AddLocationFlowTest {
         server.enqueue(realGeocodeFixture())
         server.enqueue(realForecastFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
-        addLocation.holdKeyIdlingBetweenEvents(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.hold(KeyEvent.KEYCODE_DPAD_CENTER) { activityRobot.waitForIdle() }
 
         addLocation.awaitPersisted("one saved location") { savedCount() == 1 }
         assertEquals("a four-event OK hold must save the place once", 1, savedCount())
@@ -247,12 +263,12 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
-        addLocation.pressRepeat(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER, repeatCount = 3)
 
         assertEquals("a repeat OK must not save", 0, savedCount())
-        addLocation.assertTextDisplayed(addTitle)
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
     }
 
     /**
@@ -271,8 +287,8 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.await(secondResult)
+        await(firstResult)
+        await(secondResult)
 
         // The correction from the review shot, with the search for the corrected
         // query held at the client boundary: OK is pressed while the rows the
@@ -285,23 +301,23 @@ class AddLocationFlowTest {
             server.requests.any { it.url.queryParameter("name") == "wollongong," }
         }
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // save() and onClose() are the same branch in the screen, so this screen
         // still being up pins the refusal; the count pins that no write went with
         // it.
-        addLocation.assertTextDisplayed(addTitle)
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
         assertEquals("a stale row must not be saved", 0, savedCount())
 
         gate.countDown()
         server.requestGate = null
-        addLocation.await(firstResult)
+        await(firstResult)
         // Saving triggers a real refresh, so the server needs a forecast queued too.
         server.enqueue(realForecastFixture())
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        addLocation.await("1 Today")
+        await("1 Today")
         assertEquals(listOf("Wollongong"), savedNames())
     }
 
@@ -324,15 +340,15 @@ class AddLocationFlowTest {
         // a response too; the fixture answers any query.
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.await(secondResult)
+        await(firstResult)
+        await(secondResult)
 
         assertTrue("the field must own focus before the digit", addLocation.searchFieldHasFocus())
-        addLocation.press(KeyEvent.KEYCODE_1)
+        activityRobot.press(KeyEvent.KEYCODE_1)
 
         addLocation.assertSearchFieldText("wollongong1")
         assertEquals("a digit must not activate the numbered result", 0, savedCount())
-        addLocation.assertTextDisplayed(addTitle)
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
     }
 
     /**
@@ -348,13 +364,13 @@ class AddLocationFlowTest {
         addLocation.openFromLocations(firstRow = "1 Wollongong, New South Wales · Active", savedRows = 2)
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
         val before = runBlocking { settings.activeLocationId.first() }
-        addLocation.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
         assertTrue("Down must hand focus to the results list", !addLocation.searchFieldHasFocus())
 
-        addLocation.press(KeyEvent.KEYCODE_POUND)
+        activityRobot.press(KeyEvent.KEYCODE_POUND)
 
         // MainActivity's cycle starts from the first place when no id is stored and
         // otherwise steps to the next row, exactly as the two assignments follow.
@@ -383,13 +399,13 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.await(secondResult)
+        await(firstResult)
+        await(secondResult)
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
         assertTrue("Down must hand focus to the results list", !addLocation.searchFieldHasFocus())
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_UP)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
         assertTrue("Up from the first result must return focus to the field", addLocation.searchFieldHasFocus())
 
         // The new keystroke is the proof the field is live again: the next debounced
@@ -402,7 +418,7 @@ class AddLocationFlowTest {
             SystemClock.uptimeMillis() < deadline &&
             server.requests.none { it.url.queryParameter("name") == "wollongongx" }
         ) {
-            addLocation.waitForIdle()
+            activityRobot.waitForIdle()
         }
         assertTrue(
             "typing after Up must run a new search for the edited query",
@@ -430,59 +446,60 @@ class AddLocationFlowTest {
         // The count can reach the cap while the screen is open; the screen still
         // has to stop advertising Save as soon as it does.
         runBlocking { locations.addSample("Place 8") }
-        addLocation.await("Location limit reached (9)")
+        await("Location limit reached (9)")
 
         // 0002: an empty query has nothing to save, so the bar must not say Save.
-        addLocation.assertTextDoesNotExist("Save")
-        addLocation.assertTextDisplayed("Back")
+        composeRule.onNodeWithText("Save").assertDoesNotExist()
+        composeRule.onNodeWithText("Back").assertIsDisplayed()
 
         // 0037: at the cap the notice belongs under the field, before the rows.
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.await("Location limit reached (9)")
-        addLocation.assertTextDoesNotExist("Save")
-        val capTop = addLocation.textTop("Location limit reached (9)")
-        val resultTop = addLocation.textTop(firstResult)
+        await(firstResult)
+        await("Location limit reached (9)")
+        composeRule.onNodeWithText("Save").assertDoesNotExist()
+        val capTop = composeRule.onNodeWithText("Location limit reached (9)")
+            .getUnclippedBoundsInRoot().top
+        val resultTop = composeRule.onNodeWithText(firstResult).getUnclippedBoundsInRoot().top
         assertTrue("the cap notice must sit above the results", capTop < resultTop)
 
         // Nothing on this list can be saved, so no row may look selected or numbered.
-        addLocation.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        addLocation.assertTextDisplayed(firstResult)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.onNodeWithText(firstResult).assertIsDisplayed()
         addLocation.assertResultNotSelected(firstResult)
-        addLocation.assertTextDoesNotExist("1 $firstResult")
+        composeRule.onNodeWithText("1 $firstResult").assertDoesNotExist()
 
         // OK on the unselectable list performs the Back action the bar names.
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        addLocation.await("1 Place 0, New South Wales · Active")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("1 Place 0, New South Wales · Active")
         assertEquals("OK at the cap must not save", 9, savedCount())
 
         // The cap hides the Add row and says how to free a slot instead.
-        addLocation.await("9 of 9", substring = true)
-        addLocation.assertTextDisplayed("Delete one to add another")
-        addLocation.assertTextCount("Add location", 0)
+        await("9 of 9", substring = true)
+        composeRule.onNodeWithText("Delete one to add another").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Add location").assertCountEquals(0)
 
         // Freeing a slot makes Save real again: the Add row returns and OK persists.
         val oldest = runBlocking { locations.observeAll().first().first() }
         runBlocking { locations.delete(oldest.id) }
-        addLocation.await("8 of 9", substring = true)
-        addLocation.assertTextDisplayed("Add location")
+        await("8 of 9", substring = true)
+        composeRule.onNodeWithText("Add location").assertIsDisplayed()
 
         // The freed slot is the last row, so OK reopens Add location from here.
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
         addLocation.awaitSearchFieldInput()
         addLocation.clearSearchField()
         server.enqueue(realGeocodeFixture())
         // Saving triggers a real refresh, so the server needs a forecast queued too.
         server.enqueue(realForecastFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.assertTextDisplayed("Save")
-        addLocation.assertTextDoesNotExist("Location limit reached (9)")
+        await(firstResult)
+        composeRule.onNodeWithText("Save").assertIsDisplayed()
+        composeRule.onNodeWithText("Location limit reached (9)").assertDoesNotExist()
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        addLocation.await("1 Place 1, New South Wales")
+        await("1 Place 1, New South Wales")
         addLocation.awaitPersisted("the freed slot to take the saved result") { savedCount() == 9 }
         assertEquals("the freed slot must take the saved result", 9, savedCount())
         assertTrue("Wollongong must be saved", "Wollongong" in savedNames())
@@ -504,14 +521,14 @@ class AddLocationFlowTest {
         addLocation.type("wollong")
         addLocation.type("ong")
 
-        addLocation.await(firstResult)
+        await(firstResult)
         // The debounced request carries the *final* query. Wait for it (idling so the
         // delayed coroutine actually runs) rather than for the first response, so the
         // count below is read after the 300 ms window closed and every request the
         // typed query could produce has left the app.
         val deadline = SystemClock.uptimeMillis() + 5_000
         while (SystemClock.uptimeMillis() < deadline && finalQueryRequest() == null) {
-            addLocation.waitForIdle()
+            activityRobot.waitForIdle()
         }
         assertTrue(
             "the debounced search for the final query never left the app",
@@ -525,7 +542,7 @@ class AddLocationFlowTest {
 
         addLocation.clearSearchField()
 
-        addLocation.assertTextDoesNotExist(firstResult)
+        composeRule.onNodeWithText(firstResult).assertDoesNotExist()
 
         // A clear that (wrongly) scheduled a debounced search leaves a delayed task
         // behind; reading the count before the window could close would let the
@@ -539,7 +556,7 @@ class AddLocationFlowTest {
         )
         val clearDeadline = SystemClock.uptimeMillis() + 5_000
         while (!windowElapsed && SystemClock.uptimeMillis() < clearDeadline) {
-            addLocation.waitForIdle()
+            activityRobot.waitForIdle()
         }
         assertTrue("the debounce window must elapse before the count is read", windowElapsed)
 
@@ -548,7 +565,7 @@ class AddLocationFlowTest {
         // idiom (RadarFlowTest.settle) can only false-pass, and the window above is
         // what makes the double request actually due.
         repeat(10) {
-            addLocation.waitForIdle()
+            activityRobot.waitForIdle()
             Thread.sleep(5)
         }
 
@@ -578,8 +595,8 @@ class AddLocationFlowTest {
         server.enqueue(realGeocodeFixture())
         server.enqueue(realForecastFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
-        addLocation.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        await(firstResult)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // 1. The refresh ran for the location that was just saved.
         addLocation.awaitPersisted("the refresh to run for the saved location") {
@@ -589,15 +606,15 @@ class AddLocationFlowTest {
         assertEquals(savedId, refresher.lastRefreshedId)
         // lastRefreshedId records request admission, not its settled Room write.
         // Success closes Add location only after that refresh has completed.
-        addLocation.await("1 Today")
+        await("1 Today")
 
         // 2. A forecast for that same id makes Home read it out of the real Room.
         runBlocking { forecasts.saveSample(locations.get(savedId)!!) }
 
         // 3. Home, reading the real graph, shows it.
-        addLocation.await("9.7°")
-        addLocation.assertTextDisplayed("Wollongong, New South Wales")
-        addLocation.assertTextDisplayed("Overcast")
+        await("9.7°")
+        composeRule.onNodeWithText("Wollongong, New South Wales").assertIsDisplayed()
+        composeRule.onNodeWithText("Overcast").assertIsDisplayed()
     }
 
     // -------------------------------------------------------------- empty/error
@@ -607,7 +624,7 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue("""{"generationtime_ms":0.1}""")
         addLocation.type("nowhere")
-        addLocation.await("No places found")
+        await("No places found")
     }
 
     /**
@@ -621,29 +638,29 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue("""{"generationtime_ms":0.1}""")
         addLocation.type("nowhere")
-        addLocation.await("No places found")
+        await("No places found")
 
         assertTrue("the field must own focus before Down", addLocation.searchFieldHasFocus())
-        addLocation.assertTextDisplayed("Results")
+        composeRule.onNodeWithText("Results").assertIsDisplayed()
 
-        addLocation.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
 
         assertFalse("Down must leave the field even with no rows", addLocation.searchFieldHasFocus())
-        addLocation.assertHintBarHidden()
+        composeRule.assertHintBarHidden()
 
         // Up from the empty list's box returns to the field, where the IME owns
         // Back: the bar names that key's real action.
-        addLocation.press(KeyEvent.KEYCODE_DPAD_UP)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
         assertTrue(addLocation.searchFieldHasFocus())
-        addLocation.assertTextDisplayed("Erase")
+        composeRule.onNodeWithText("Erase").assertIsDisplayed()
 
         // The advertised results route is live too, despite having zero rows.
-        addLocation.clickText("Results")
+        composeRule.onNodeWithText("Results").performClick()
         assertFalse(addLocation.searchFieldHasFocus())
 
-        addLocation.back()
+        activityRobot.back()
 
-        addLocation.await("No saved location")
+        await("No saved location")
         assertEquals(0, savedCount())
     }
 
@@ -652,7 +669,7 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueueError()
         addLocation.type("wollongong")
-        addLocation.await("Search failed")
+        await("Search failed")
     }
 
     /** The screen really did reach the real geocoding API, with the documented query. */
@@ -661,7 +678,7 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
         val request = server.requests.last { it.url.encodedPath.contains("search") }
         assertEquals("/v1/search", request.url.encodedPath)
@@ -682,19 +699,19 @@ class AddLocationFlowTest {
         addLocation.awaitSearchFieldFocus()
         assertTrue("the search field must own focus on entry", addLocation.searchFieldHasFocus())
 
-        addLocation.back()
+        activityRobot.back()
 
         // First Back: keyboard down (field loses focus), screen still up.
         addLocation.awaitSearchFieldFocusLoss()
         assertTrue("the first Back must move focus off the search field to hide the IME", !addLocation.searchFieldHasFocus())
-        addLocation.assertTextDisplayed(addTitle)
-        assertTrue("the screen must stay up after the first Back", addLocation.matches(addTitle))
+        composeRule.onNodeWithText(addTitle).assertIsDisplayed()
+        assertTrue("the screen must stay up after the first Back", textExists(addTitle))
 
-        addLocation.back()
+        activityRobot.back()
 
         // Second Back: now the screen closes.
-        addLocation.await("No saved location")
-        assertTrue("the screen must close after the second Back", !addLocation.matches(addTitle))
+        await("No saved location")
+        assertTrue("the screen must close after the second Back", !textExists(addTitle))
     }
 
     @Test
@@ -702,11 +719,11 @@ class AddLocationFlowTest {
         addLocation.openFromHome()
         server.enqueue(realGeocodeFixture())
         addLocation.type("wollongong")
-        addLocation.await(firstResult)
+        await(firstResult)
 
-        addLocation.back()
+        activityRobot.back()
 
-        addLocation.await("No saved location")
+        await("No saved location")
         assertEquals(0, savedCount())
     }
 }

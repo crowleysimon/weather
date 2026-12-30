@@ -6,9 +6,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
-import com.crowleysimon.weather.testing.robots.ScreenTestHarness
-import com.crowleysimon.weather.testing.robots.home.MoreActionListRobot
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,13 +28,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class MoreActionListTest {
     @get:Rule
-    val screen = ScreenTestHarness()
-
-    private val list = MoreActionListRobot(screen)
+    val composeRule = createComposeRule()
 
     @Test
     fun theListFillsItsWeightedSlotSoAFollowingBarPinsToTheBottom() {
-        screen.setContent {
+        composeRule.setContent {
             MaterialTheme {
                 Column(modifier = Modifier.fillMaxSize()) {
                     MoreActionList(
@@ -48,6 +49,9 @@ class MoreActionListTest {
             }
         }
 
-        list.assertFollowingMarkerPinsToRootBottom("bar")
+        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
+        val marker = composeRule.onNodeWithTag("bar").getUnclippedBoundsInRoot()
+        val gap = root.bottom - marker.bottom
+        assertTrue("the marker must pin to the root bottom (gap=$gap)", gap < 8.dp)
     }
 }

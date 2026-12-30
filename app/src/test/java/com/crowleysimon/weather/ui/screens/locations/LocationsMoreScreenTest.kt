@@ -1,6 +1,18 @@
 package com.crowleysimon.weather.ui.screens.locations
 
 import android.content.Context
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -11,9 +23,10 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.data.WeatherDatabase
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.MainDispatcherRule
-import com.crowleysimon.weather.testing.robots.locations.LocationsMoreScreenRobot
-import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.testing.ScreenHost
+import com.crowleysimon.weather.testing.assertHintBarHidden
 import com.crowleysimon.weather.testing.testSettingsStore
+import com.crowleysimon.weather.ui.theme.WeatherTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -36,9 +49,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LocationsMoreScreenTest {
     @get:Rule
-    val compose = ScreenTestHarness()
-
-    private val screen = LocationsMoreScreenRobot(compose)
+    val composeRule = createComposeRule()
 
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
@@ -76,7 +87,24 @@ class LocationsMoreScreenTest {
 
     private fun setContent(locationId: String, repository: LocationRepository = locations) {
         viewModel = LocationsMoreViewModel(repository, settings)
-        screen.show(locationId, viewModel) { closedCount++ }
+        composeRule.setContent {
+            WeatherTheme {
+                ScreenHost {
+                    LocationsMoreScreen(
+                        locationId = locationId,
+                        onClose = { closedCount++ },
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun assertEventually(text: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(text, substring = true).assertExists()
     }
 
     @Test
@@ -84,13 +112,16 @@ class LocationsMoreScreenTest {
         val id = add("Wollongong")
         setContent(id)
 
-        screen.assertSetAsActiveRow()
-        screen.assertHintBarHidden()
-        screen.selectFocusedRow()
+        assertEventually("1 Set as active")
+        composeRule.assertHintBarHidden()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
 
-        screen.awaitClosed { closedCount }
-        screen.awaitActiveLocation(id) {
-            runBlocking { settings.activeLocationId.first() }
+        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            // A node query moves the main looper; a bare store read would never
+            // let the write land (see LocationManagementFlowTest.awaitActiveId).
+            composeRule.onRoot().assertExists()
+            runBlocking { settings.activeLocationId.first() == id }
         }
         assertEquals(id, runBlocking { settings.activeLocationId.first() })
         assertEquals(1, closedCount)
@@ -102,17 +133,21 @@ class LocationsMoreScreenTest {
         runBlocking { settings.setActiveLocationId(id) }
         setContent(id)
 
-        screen.assertDeleteRow()
-        screen.focusDeleteRow()
-        screen.selectFocusedRow()
+        assertEventually("2 Delete")
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
 
-        screen.assertDeleteDialog()
-        screen.confirmDelete()
-        screen.awaitNoLocations {
+        assertEventually("Delete location?")
+        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            // A node query moves the main looper; a bare store read would never
+            // let the write land (see LocationManagementFlowTest.awaitActiveId).
+            composeRule.onRoot().assertExists()
             runBlocking { locations.observeAll().first().isEmpty() }
         }
-        screen.awaitNoActiveLocation {
-            runBlocking { settings.activeLocationId.first() }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onRoot().assertExists()
+            runBlocking { settings.activeLocationId.first() == null }
         }
         runBlocking {
             assertNull(locations.get(id))
@@ -135,11 +170,12 @@ class LocationsMoreScreenTest {
         val id = add("Wollongong")
         setContent(id)
 
-        screen.assertLocationHeader()
-        screen.focusDeleteRow()
-        screen.selectFocusedRow()
+        assertEventually("Wollongong, New South Wales")
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
 
-        screen.assertDeleteDialogNamesLocation()
+        assertEventually("Remove Wollongong, New South Wales and its forecast?")
+        composeRule.onNodeWithText("Remove Wollongong, New South Wales and its forecast?").assertIsDisplayed()
     }
 
     /**
@@ -152,18 +188,23 @@ class LocationsMoreScreenTest {
         val id = add("Wollongong")
         setContent(id)
 
-        screen.assertDeleteRow()
-        screen.focusDeleteRow()
-        screen.assertDeleteRowSelected()
-        screen.selectFocusedRow()
-        screen.assertDeleteDialog()
+        assertEventually("2 Delete")
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        selectedDeleteRow().assertIsSelected()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEventually("Delete location?")
 
-        screen.assertDeleteRowHighlightAbsent()
+        selectedDeleteRow().assertDoesNotExist()
 
-        screen.cancelDelete()
-        screen.assertDeleteDialogDismissed()
-        screen.assertDeleteRowSelected()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Delete location?").assertDoesNotExist()
+        selectedDeleteRow().assertIsSelected()
     }
+
+    private fun selectedDeleteRow() = composeRule.onNode(
+        isSelected() and hasAnyDescendant(hasText("2 Delete")),
+        useUnmergedTree = true,
+    )
 
     /**
      * The leak, which is the mechanism behind the missing name: the composable built a
@@ -187,19 +228,19 @@ class LocationsMoreScreenTest {
         val dao = CountingLocationDao(database.locationDao())
         setContent(id, LocationRepository(dao, database.forecastDao(), clock))
 
-        screen.assertDeleteRow()
+        assertEventually("2 Delete")
         // Each arrow is a separate state change and so a separate recomposition; the
         // round trips leave the highlight where it started, on Delete.
-        screen.focusDeleteRow()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         repeat(4) {
-            screen.returnToActiveRow()
-            screen.returnToDeleteRow()
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         }
-        screen.assertDeleteRowDisplayed()
-        screen.selectFocusedRow()
-        screen.assertDeleteDialog()
-        screen.cancelDelete()
-        screen.assertDeleteRow()
+        composeRule.onNodeWithText("2 Delete").assertIsDisplayed()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEventually("Delete location?")
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEventually("2 Delete")
 
         assertEquals(
             "the screen must read the location once, not once per recomposition",
@@ -226,12 +267,12 @@ class LocationsMoreScreenTest {
         val id = add("Wollongong")
         setContent(id)
 
-        screen.assertDeleteRow()
-        screen.focusDeleteRow()
-        screen.selectFocusedRow()
-        screen.assertDeleteDialog()
+        assertEventually("2 Delete")
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEventually("Delete location?")
 
-        screen.cancelDelete()
+        composeRule.onNodeWithText("Cancel").performClick()
 
         runBlocking {
             assertEquals(listOf("Wollongong"), locations.observeAll().first().map { it.name })

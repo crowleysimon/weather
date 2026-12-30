@@ -1,11 +1,17 @@
 package com.crowleysimon.weather.ui.screens.about
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.input.key.Key
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.crowleysimon.weather.R
-import com.crowleysimon.weather.testing.robots.screens.AboutScreenRobot
-import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.testing.ScreenHost
+import com.crowleysimon.weather.testing.assertHintBarHidden
+import com.crowleysimon.weather.ui.theme.WeatherTheme
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -21,32 +27,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class AboutScreenTest {
     @get:Rule
-    val compose = ScreenTestHarness()
+    val compose = createComposeRule()
 
-    private val about = AboutScreenRobot(compose)
+    private fun setContent(onClose: () -> Unit = {}) {
+        compose.setContent {
+            WeatherTheme {
+                ScreenHost { AboutScreen(onClose = onClose) }
+            }
+        }
+        compose.waitForIdle()
+    }
 
     @Test
     fun renders_the_attribution_and_weather_source_paragraphs() {
-        about.show()
+        setContent()
 
         // The paragraphs a user actually reads to judge the app: where the data
         // comes from, and what it is not affiliated with.
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        about.assertParagraphsDisplayed(
-            listOf(
-                R.string.about_data,
-                R.string.about_attribution,
-                R.string.about_weather_sources,
-            ).map(context::getString),
-        )
+        val context = androidx.test.core.app.ApplicationProvider
+            .getApplicationContext<android.content.Context>()
+        listOf(
+            R.string.about_data,
+            R.string.about_attribution,
+            R.string.about_weather_sources,
+        ).forEach { id ->
+            compose.onNodeWithText(context.getString(id)).assertIsDisplayed()
+        }
     }
 
     @Test
     fun ok_does_nothing_because_the_screen_is_read_only() {
         var closed = false
-        about.show(onClose = { closed = true })
+        setContent(onClose = { closed = true })
 
-        about.pressOk()
+        compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
 
         // The recipe is read-only: Enter must not close the screen, or a stray
         // keypress would drop the user out of the about text.
@@ -55,7 +70,7 @@ class AboutScreenTest {
 
     @Test
     fun hint_bar_is_hidden_when_there_are_no_non_obvious_hints() {
-        about.show()
-        about.assertHintBarHidden()
+        setContent()
+        compose.assertHintBarHidden()
     }
 }

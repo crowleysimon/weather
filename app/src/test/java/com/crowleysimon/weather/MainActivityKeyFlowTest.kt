@@ -1,6 +1,12 @@
 package com.crowleysimon.weather
 
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.MutableTestClock
@@ -11,8 +17,11 @@ import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
 import com.crowleysimon.weather.testing.assertConsumed
+import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.AddLocationRobot
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.SettingsRobot
 import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
-import com.crowleysimon.weather.testing.robots.keyflow.KeyFlowRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -36,9 +45,9 @@ import org.robolectric.annotation.Config
  * This is the half of the key contract Compose's own test API cannot reach.
  * `performKeyInput` sends `repeatCount = 0` for `pressKey` and `keyDown` and has no
  * repeat overload, so a held key is inexpressible there — which is exactly why the
- * family shipped unguarded action keys for years. [KeyFlowRobot.keyConsumed] wraps the
+ * family shipped unguarded action keys for years. [keyConsumed] wraps the
  * `Activity.dispatchKeyEvent` the app really uses and takes a `repeatCount`;
- * [KeyFlowRobot.holdActionKey] goes further and replays a whole hold, initial press
+ * [WeatherActivityRobot.hold] goes further and replays a whole hold, initial press
  * plus repeats, the way Android delivers one.
  *
  * The split under test (guidelines §1, and `ui/components/KeyRepeat.kt`):
@@ -65,7 +74,9 @@ class MainActivityKeyFlowTest {
     @get:Rule(order = 1)
     val composeRule = activityRobot.composeRule
 
-    private val keys = KeyFlowRobot(activityRobot)
+    private val home = HomeRobot(activityRobot)
+    private val settingsScreen = SettingsRobot(activityRobot)
+    private val addLocation = AddLocationRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -95,6 +106,8 @@ class MainActivityKeyFlowTest {
     /** Only the Settings screen renders this. */
     private val settingsFirstRow = "1 Refresh interval: 1 hour"
 
+    private val homeFirstRow = "1 Today"
+
     /**
      * The refresh count once it has stopped moving.
      *
@@ -108,7 +121,7 @@ class MainActivityKeyFlowTest {
         var last = -1
         var stable = 0
         while (stable < 3) {
-            keys.waitForIdle()
+            activityRobot.waitForIdle()
             val now = refresher.refreshAllCalls
             if (now == last) {
                 stable++
@@ -133,31 +146,65 @@ class MainActivityKeyFlowTest {
         }
     }
 
-    // ------------------------------------------------------------- UI assertions
+    // --------------------------------------------------------- local key helpers
+
+    /**
+     * Dispatch on the UI thread and return the raw consumed result unchanged.
+     * The test separately asserts both consumption and the intended key effect.
+     */
+    private fun keyConsumed(keyCode: Int, repeatCount: Int = 0): Boolean {
+        var consumed = false
+        activityRobot.runOnUiThread {
+            consumed = activityRobot.activity.dispatchKey(keyCode, repeatCount)
+        }
+        activityRobot.waitForIdle()
+        return consumed
+    }
+
+    /**
+     * Direction movement needs a composition frame after every key event so the
+     * next event reads the previous event's selected row.
+     */
+    private fun holdDirection(keyCode: Int, presses: Int = 4) {
+        repeat(presses) { activityRobot.press(keyCode) }
+    }
+
+    private fun focusSettingsRow(rows: Int) {
+        home.awaitReady()
+        settingsScreen.openSettings()
+        repeat(rows) { activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+    }
+
+    private fun textExists(text: String): Boolean =
+        composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     /** Fails with [because] when [text] is on screen — for a screen that must not open. */
     private fun assertAbsent(text: String, because: () -> String) {
-        assertTrue(because(), !keys.matches(text))
+        assertTrue(because(), !textExists(text))
+    }
+
+    private fun assertOnHome() {
+        composeRule.onNodeWithText(homeFirstRow).assertIsDisplayed()
     }
 
     // ------------------------------------------------------------- OK activates
 
     @Test
     fun ok_activates_the_focused_row_through_the_real_key_path() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        keys.await(todayRow, substring = true)
+        activityRobot.await(todayRow, substring = true)
     }
 
     @Test
     fun a_single_ok_key_activates_a_row_exactly_once() {
-        keys.focusSettingsRow(3) // "4 Clear tile cache"
+        focusSettingsRow(3) // "4 Clear tile cache"
 
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        keys.waitUntil(timeoutMillis = 5_000) { tiles.clearCacheCalls >= 1 }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { tiles.clearCacheCalls >= 1 }
         assertEquals(1, tiles.clearCacheCalls)
     }
 
@@ -169,11 +216,11 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun a_held_ok_key_activates_a_row_exactly_once() {
-        keys.focusSettingsRow(3)
+        focusSettingsRow(3)
 
-        keys.holdActionKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.hold(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        keys.waitUntil(timeoutMillis = 5_000) { tiles.clearCacheCalls >= 1 }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { tiles.clearCacheCalls >= 1 }
         assertEquals("a four-event OK hold must activate the row once", 1, tiles.clearCacheCalls)
     }
 
@@ -183,14 +230,14 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun a_repeat_ok_event_does_not_activate_a_row() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.pressRepeat(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER, repeatCount = 3)
 
         assertAbsent(todayRow.substringBefore(" ·") + " · Light drizzle") {
             "the Today screen must not have opened"
         }
-        keys.assertOnHome()
+        assertOnHome()
     }
 
     // --------------------------------------------------------------- directions
@@ -201,23 +248,23 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun a_repeat_direction_event_still_moves_focus() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.pressRepeat(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN, repeatCount = 3)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        keys.await(weekToday)
+        activityRobot.await(weekToday)
     }
 
     /** A real hold: four direction events walk Home's list onto row 5, Settings. */
     @Test
     fun a_held_direction_key_keeps_moving_focus() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.holdDirection(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        keys.await(settingsFirstRow)
+        activityRobot.await(settingsFirstRow)
     }
 
     /**
@@ -228,20 +275,20 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun down_from_the_last_row_wraps_and_the_hint_bar_never_takes_focus() {
-        keys.awaitHome()
+        home.awaitReady()
 
         // Home has five rows with a saved location; four Downs reach Settings.
-        keys.holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 4)
-        keys.assertRowSelected("5 Settings")
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 4)
+        home.assertRowSelected("5 Settings", substring = true)
 
-        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.assertRowSelected("1 Today")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        home.assertRowSelected("1 Today", substring = true)
 
-        keys.press(KeyEvent.KEYCODE_DPAD_UP)
-        keys.assertRowSelected("5 Settings")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
+        home.assertRowSelected("5 Settings", substring = true)
 
         listOf("Location", "Refresh", "Locations").forEach { label ->
-            keys.assertTextNotFocused(label)
+            composeRule.onAllNodes(hasText(label) and isFocused()).assertCountEquals(0)
         }
     }
 
@@ -249,11 +296,11 @@ class MainActivityKeyFlowTest {
 
     @Test
     fun call_refreshes_once() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.press(KeyEvent.KEYCODE_CALL)
+        activityRobot.press(KeyEvent.KEYCODE_CALL)
 
-        keys.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
         assertEquals(1, settledRefreshCount())
     }
 
@@ -271,11 +318,11 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun a_held_call_key_refreshes_exactly_once() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.holdActionKey(KeyEvent.KEYCODE_CALL)
+        activityRobot.hold(KeyEvent.KEYCODE_CALL)
 
-        keys.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
         assertEquals(
             "a four-event Call hold must refresh once, not at key-repeat rate",
             1,
@@ -285,9 +332,9 @@ class MainActivityKeyFlowTest {
 
     @Test
     fun a_repeat_call_event_does_not_refresh() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.pressRepeat(KeyEvent.KEYCODE_CALL)
+        activityRobot.press(KeyEvent.KEYCODE_CALL, repeatCount = 3)
 
         assertEquals(0, settledRefreshCount())
     }
@@ -296,11 +343,11 @@ class MainActivityKeyFlowTest {
 
     @Test
     fun star_opens_locations_from_home() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
 
-        keys.await("1 Wollongong, New South Wales · Active")
+        activityRobot.await("1 Wollongong, New South Wales · Active")
     }
 
     /**
@@ -311,13 +358,13 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun a_held_star_key_pushes_exactly_one_screen() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.holdActionKey(KeyEvent.KEYCODE_STAR)
-        keys.await("1 Wollongong, New South Wales · Active")
+        activityRobot.hold(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Wollongong, New South Wales · Active")
 
-        keys.back()
-        keys.assertOnHome()
+        activityRobot.back()
+        assertOnHome()
     }
 
     // --------------------------------------------------------------------- `#`
@@ -325,21 +372,21 @@ class MainActivityKeyFlowTest {
     @Test
     fun pound_cycles_the_active_location() {
         runBlocking { locations.addCanberra() }
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.press(KeyEvent.KEYCODE_POUND)
+        activityRobot.press(KeyEvent.KEYCODE_POUND)
 
-        keys.await("Canberra, Australian Capital Territory")
+        activityRobot.await("Canberra, Australian Capital Territory")
     }
 
     @Test
     fun a_repeat_pound_event_does_not_cycle_the_active_location() {
         runBlocking { locations.addCanberra() }
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.pressRepeat(KeyEvent.KEYCODE_POUND)
+        activityRobot.press(KeyEvent.KEYCODE_POUND, repeatCount = 3)
 
-        keys.assertTextDisplayed("Wollongong, New South Wales")
+        composeRule.onNodeWithText("Wollongong, New South Wales").assertIsDisplayed()
         assertAbsent("Canberra, Australian Capital Territory") { "a repeat pound must not cycle the location" }
     }
 
@@ -347,12 +394,12 @@ class MainActivityKeyFlowTest {
     @Test
     fun pound_on_radar_is_consumed_without_cycling() {
         runBlocking { locations.addCanberra() }
-        keys.awaitHome()
+        home.awaitReady()
         val before = runBlocking { settings.activeLocationId.first() }
 
-        keys.press(KeyEvent.KEYCODE_3)
-        keys.await("No radar frames")
-        keys.press(KeyEvent.KEYCODE_POUND)
+        activityRobot.press(KeyEvent.KEYCODE_3)
+        activityRobot.await("No radar frames")
+        activityRobot.press(KeyEvent.KEYCODE_POUND)
 
         assertEquals(before, runBlocking { settings.activeLocationId.first() })
     }
@@ -361,45 +408,45 @@ class MainActivityKeyFlowTest {
 
     @Test
     fun a_digit_opens_its_row_through_the_real_key_path() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.press(KeyEvent.KEYCODE_2)
+        activityRobot.press(KeyEvent.KEYCODE_2)
 
-        keys.await(weekToday)
+        activityRobot.await(weekToday)
     }
 
     @Test
     fun a_repeat_digit_does_not_open_a_screen() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.pressRepeat(KeyEvent.KEYCODE_2)
+        activityRobot.press(KeyEvent.KEYCODE_2, repeatCount = 3)
 
         assertAbsent(weekToday) { "the Week screen must not have opened" }
-        keys.assertOnHome()
+        assertOnHome()
     }
 
     @Test
     fun a_held_digit_opens_exactly_one_screen() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.holdActionKey(KeyEvent.KEYCODE_2)
-        keys.await(weekToday)
+        activityRobot.hold(KeyEvent.KEYCODE_2)
+        activityRobot.await(weekToday)
 
-        keys.back()
-        keys.assertOnHome()
+        activityRobot.back()
+        assertOnHome()
     }
 
     // -------------------------------------------------------------------- Back
 
     @Test
     fun back_returns_to_home() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.press(KeyEvent.KEYCODE_1)
-        keys.await(todayRow, substring = true)
+        activityRobot.press(KeyEvent.KEYCODE_1)
+        activityRobot.await(todayRow, substring = true)
 
-        keys.back()
-        keys.assertOnHome()
+        activityRobot.back()
+        assertOnHome()
     }
 
     // -------------------------------------------------------------- navigation
@@ -412,26 +459,27 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun settings_about_licences_and_licence_text_are_reachable_with_keys_only() {
-        keys.openSettings()
+        home.awaitReady()
+        settingsScreen.openSettings()
 
         // Row 5 is About.
-        repeat(4) { keys.press(KeyEvent.KEYCODE_DPAD_DOWN) }
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("This app requests no phone permissions.")
-        keys.back()
-        keys.await(settingsFirstRow)
+        repeat(4) { activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("This app requests no phone permissions.")
+        activityRobot.back()
+        activityRobot.await(settingsFirstRow)
 
         // Row 6 is the licences list.
-        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("MIT License")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("MIT License")
         // Row 2 is the MIT licence; OK opens its full text as its own screen, and
         // only that screen has the licence body's first paragraph.
-        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("Permission is hereby granted, free of charge", substring = true)
-        keys.back()
-        keys.await("MIT License")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("Permission is hereby granted, free of charge", substring = true)
+        activityRobot.back()
+        activityRobot.await("MIT License")
     }
 
     /**
@@ -445,13 +493,13 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun repeated_direction_keys_walk_the_list_to_row_four() {
-        keys.awaitHome()
+        home.awaitReady()
 
-        keys.holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 3)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 3)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // Row 4 is Locations, reached only if all three moves landed.
-        keys.await("1 Wollongong, New South Wales · Active")
+        activityRobot.await("1 Wollongong, New South Wales · Active")
     }
 
     // ------------------------------------------------------- global consumption
@@ -480,26 +528,26 @@ class MainActivityKeyFlowTest {
     @Test
     fun theGlobalKeysAreConsumedAndBackAtTheRootFinishesTheApp() {
         runBlocking { locations.addCanberra() }
-        keys.awaitHome()
+        home.awaitReady()
 
-        assertConsumed(keys.keyConsumed(KeyEvent.KEYCODE_CALL), "Call at the root")
-        keys.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
+        assertConsumed(keyConsumed(KeyEvent.KEYCODE_CALL), "Call at the root")
+        activityRobot.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
         assertEquals("Call at the root must refresh", 1, settledRefreshCount())
 
-        assertConsumed(keys.keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
-        keys.await("1 Wollongong, New South Wales · Active")
-        keys.press(KeyEvent.KEYCODE_BACK)
-        keys.awaitHome()
+        assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
+        activityRobot.await("1 Wollongong, New South Wales · Active")
+        activityRobot.press(KeyEvent.KEYCODE_BACK)
+        home.awaitReady()
 
-        assertConsumed(keys.keyConsumed(KeyEvent.KEYCODE_POUND), "# at the root")
-        keys.await("Canberra, Australian Capital Territory")
+        assertConsumed(keyConsumed(KeyEvent.KEYCODE_POUND), "# at the root")
+        activityRobot.await("Canberra, Australian Capital Territory")
 
-        keys.press(KeyEvent.KEYCODE_BACK)
+        activityRobot.press(KeyEvent.KEYCODE_BACK)
         assertTrue(
             "Back at the root has nothing to pop, so it finishes the app",
-            keys.isFinishing,
+            activityRobot.isFinishing,
         )
-        keys.assertOnHome()
+        assertOnHome()
     }
 
     // -------------------------------------------------------- list wrap (K15)
@@ -512,14 +560,14 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun direction_keys_wrap_home_at_both_ends() {
-        keys.awaitHome()
-        keys.assertRowSelected("1 Today")
+        home.awaitReady()
+        home.assertRowSelected("1 Today", substring = true)
 
-        keys.press(KeyEvent.KEYCODE_DPAD_UP)
-        keys.assertRowSelected("5 Settings")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
+        home.assertRowSelected("5 Settings", substring = true)
 
-        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.assertRowSelected("1 Today")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        home.assertRowSelected("1 Today", substring = true)
     }
 
     // --------------------------------------------------- per-screen consumption
@@ -539,61 +587,61 @@ class MainActivityKeyFlowTest {
      * while the named screen is still up.
      */
     private fun assertGlobalKeysConsumedOn(screen: String) {
-        assertConsumed(keys.keyConsumed(KeyEvent.KEYCODE_CALL), "Call on $screen")
-        assertConsumed(keys.keyConsumed(KeyEvent.KEYCODE_POUND), "# on $screen")
-        assertConsumed(keys.keyConsumed(KeyEvent.KEYCODE_STAR), "* on $screen")
+        assertConsumed(keyConsumed(KeyEvent.KEYCODE_CALL), "Call on $screen")
+        assertConsumed(keyConsumed(KeyEvent.KEYCODE_POUND), "# on $screen")
+        assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* on $screen")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_home() {
-        keys.awaitHome()
+        home.awaitReady()
 
         assertGlobalKeysConsumedOn("Home")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_today() {
-        keys.awaitHome()
-        keys.press(KeyEvent.KEYCODE_1)
-        keys.await(todayRow, substring = true)
+        home.awaitReady()
+        activityRobot.press(KeyEvent.KEYCODE_1)
+        activityRobot.await(todayRow, substring = true)
 
         assertGlobalKeysConsumedOn("Today")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_week() {
-        keys.awaitHome()
-        keys.press(KeyEvent.KEYCODE_2)
-        keys.await(weekToday)
+        home.awaitReady()
+        activityRobot.press(KeyEvent.KEYCODE_2)
+        activityRobot.await(weekToday)
 
         assertGlobalKeysConsumedOn("Week")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_radar() {
-        keys.awaitHome()
-        keys.press(KeyEvent.KEYCODE_3)
-        keys.await("No radar frames")
+        home.awaitReady()
+        activityRobot.press(KeyEvent.KEYCODE_3)
+        activityRobot.await("No radar frames")
 
         assertGlobalKeysConsumedOn("Radar")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_locations() {
-        keys.awaitHome()
-        keys.press(KeyEvent.KEYCODE_STAR)
-        keys.await("1 Wollongong, New South Wales · Active")
+        home.awaitReady()
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Wollongong, New South Wales · Active")
 
         assertGlobalKeysConsumedOn("Locations")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_locations_more() {
-        keys.awaitHome()
-        keys.press(KeyEvent.KEYCODE_STAR)
-        keys.await("1 Wollongong, New South Wales · Active")
-        keys.press(KeyEvent.KEYCODE_STAR)
-        keys.await("1 Set as active")
+        home.awaitReady()
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Wollongong, New South Wales · Active")
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Set as active")
 
         assertGlobalKeysConsumedOn("LocationsMore")
     }
@@ -605,51 +653,52 @@ class MainActivityKeyFlowTest {
      */
     @Test
     fun the_global_keys_are_consumed_on_add_location_with_the_field_focused() {
-        keys.awaitHome()
-        keys.press(KeyEvent.KEYCODE_STAR)
-        keys.await("1 Wollongong, New South Wales · Active")
-        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("Search for an Australian place")
-        keys.awaitSearchFieldFocus()
-        assertTrue("the Add location field must own focus", keys.searchFieldHasFocus())
+        home.awaitReady()
+        activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Wollongong, New South Wales · Active")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("Search for an Australian place")
+        addLocation.awaitSearchFieldFocus()
+        assertTrue("the Add location field must own focus", addLocation.searchFieldHasFocus())
 
         assertGlobalKeysConsumedOn("Add location (field focused)")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_settings() {
-        keys.openSettings()
+        home.awaitReady()
+        settingsScreen.openSettings()
 
         assertGlobalKeysConsumedOn("Settings")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_about() {
-        keys.focusSettingsRow(4)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("This app requests no phone permissions.")
+        focusSettingsRow(4)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("This app requests no phone permissions.")
 
         assertGlobalKeysConsumedOn("About")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_licences() {
-        keys.focusSettingsRow(5)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("MIT License")
+        focusSettingsRow(5)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("MIT License")
 
         assertGlobalKeysConsumedOn("Licences")
     }
 
     @Test
     fun the_global_keys_are_consumed_on_licence_text() {
-        keys.focusSettingsRow(5)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("MIT License")
-        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        keys.await("Permission is hereby granted, free of charge", substring = true)
+        focusSettingsRow(5)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("MIT License")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("Permission is hereby granted, free of charge", substring = true)
 
         assertGlobalKeysConsumedOn("LicenceText")
     }

@@ -1,8 +1,10 @@
 package com.crowleysimon.weather.ui.format
 
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.R
-import com.crowleysimon.weather.testing.robots.screens.FormattersRobot
-import com.crowleysimon.weather.testing.robots.ScreenTestHarness
+import com.crowleysimon.weather.ui.theme.WeatherTheme
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -14,9 +16,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class FormattersTest {
     @get:Rule
-    val composeRule = ScreenTestHarness()
+    val composeRule = createComposeRule()
 
-    private val formatters = FormattersRobot(composeRule)
     private val sydney = ZoneId.of("Australia/Sydney")
     private val perth = ZoneId.of("Australia/Perth")
 
@@ -28,40 +29,65 @@ class FormattersTest {
 
     @Test
     fun temperature_formats_one_decimal_or_dash() {
-        formatters.showTemperatureWithMissing(9.7)
+        composeRule.setContent {
+            WeatherTheme {
+                Text(Formatters.temperature(9.7) + "|" + Formatters.temperature(null))
+            }
+        }
 
-        formatters.assertRenderedText("9.7°|–")
+        composeRule.onNodeWithText("9.7°|–").assertExists()
     }
 
     @Test
     @Config(qualifiers = "de")
     fun temperature_reads_its_format_from_string_resources() {
-        formatters.showTemperature(9.7)
+        composeRule.setContent {
+            WeatherTheme { Text(Formatters.temperature(9.7)) }
+        }
 
         // A hardcoded Locale.ENGLISH "%.1f°" still prints "9.7°" under the German
         // configuration; the comma proves the template came from strings.xml.
-        formatters.assertRenderedText("9,7°")
+        composeRule.onNodeWithText("9,7°").assertExists()
     }
 
     @Test
     fun tempRange_rounds_to_whole_degrees() {
-        formatters.showTemperatureRangeVariants(8.2, 19.8)
+        composeRule.setContent {
+            WeatherTheme {
+                val hottest = Formatters.tempRange(8.2, 19.8)
+                val noMin = Formatters.tempRange(null, 19.8)
+                val noMax = Formatters.tempRange(19.8, null)
+                val noEither = Formatters.tempRange(null, null)
+                Text("$hottest|$noMin|$noMax|$noEither")
+            }
+        }
 
-        formatters.assertRenderedText("20°/8°|–|–|–")
+        composeRule.onNodeWithText("20°/8°|–|–|–").assertExists()
     }
 
     @Test
     fun windSpeed_rounds_to_whole_kmh() {
-        formatters.showWindSpeedWithMissing(19.3)
+        composeRule.setContent {
+            WeatherTheme {
+                Text(Formatters.windSpeed(19.3) + "|" + Formatters.windSpeed(null))
+            }
+        }
 
-        formatters.assertRenderedText("19 km/h|–")
+        composeRule.onNodeWithText("19 km/h|–").assertExists()
     }
 
     @Test
     fun millimetres_formats_one_decimal() {
-        formatters.showMillimetresVariants(0.9, 12.0)
+        composeRule.setContent {
+            WeatherTheme {
+                val small = Formatters.millimetres(0.9)
+                val whole = Formatters.millimetres(12.0)
+                val none = Formatters.millimetres(null)
+                Text("$small|$whole|$none")
+            }
+        }
 
-        formatters.assertRenderedText("0.9 mm|12.0 mm|–")
+        composeRule.onNodeWithText("0.9 mm|12.0 mm|–").assertExists()
     }
 
     @Test

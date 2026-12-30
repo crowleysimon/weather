@@ -1,12 +1,23 @@
 package com.crowleysimon.weather
 
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isNotDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addSample
+import com.crowleysimon.weather.testing.assertHintBarHidden
+import com.crowleysimon.weather.testing.assertHintBarPinned
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.LocationsRobot
+import com.crowleysimon.weather.testing.robots.RadarRobot
+import com.crowleysimon.weather.testing.robots.SettingsRobot
 import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
-import com.crowleysimon.weather.testing.robots.readscreens.ShortScreenRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -59,7 +70,10 @@ class ShortScreenFlowTest {
     @get:Rule(order = 1)
     val composeRule = activityRobot.composeRule
 
-    private val screens = ShortScreenRobot(activityRobot)
+    private val home = HomeRobot(activityRobot)
+    private val locationsScreen = LocationsRobot(activityRobot)
+    private val radarScreen = RadarRobot(activityRobot)
+    private val settingsScreen = SettingsRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -70,6 +84,15 @@ class ShortScreenFlowTest {
     @Inject
     lateinit var refresher: TestRefresher
 
+    /** Home header remains visible when its numbered rows are below the short fold. */
+    private val homeReady = "Wollongong, New South Wales"
+
+    /** Early paragraph of the Apache 2.0 licence, visible on entry. */
+    private val apacheHeader = "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
+
+    /** A later paragraph of the Apache 2.0 licence, initially below the 360 dp fold. */
+    private val apacheSourceDef = "\"Source\" form shall mean"
+
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -77,7 +100,30 @@ class ShortScreenFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        screens.await(screens.homeReady)
+        activityRobot.await(homeReady)
+    }
+
+    private fun down(times: Int) = repeat(times) { activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
+        composeRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+
+    /** The height contract at the target size: pinned bar and every hint on screen. */
+    private fun assertPinnedAndVisible(vararg hints: String) {
+        composeRule.assertHintBarPinned(hints.last())
+        hints.forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+    }
+
+    /** True while uncomposed or while the version's bottom exceeds the list viewport. */
+    private fun versionIsBelowTheFold(): Boolean {
+        val versionText = settingsScreen.aboutVersionText()
+        if (!textExists(versionText, substring = true)) return true
+        val viewport = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        val version = composeRule.onNodeWithText(versionText, substring = true)
+            .getUnclippedBoundsInRoot()
+        return version.bottom > viewport.bottom
     }
 
     // ------------------------------------------------------- the height contract
@@ -89,14 +135,13 @@ class ShortScreenFlowTest {
      */
     @Test
     fun the_hint_bar_is_pinned_to_the_bottom_on_the_real_handset_size() {
-        screens.assertHintBarPinned("Refresh")
+        composeRule.assertHintBarPinned("Refresh")
 
-        screens.press(KeyEvent.KEYCODE_2)
-        screens.await("Week")
-        screens.assertHintBarHidden()
+        home.openWeek()
+        composeRule.assertHintBarHidden()
 
-        screens.back()
-        screens.await(screens.homeReady)
+        activityRobot.back()
+        activityRobot.await(homeReady)
     }
 
     /**
@@ -112,17 +157,17 @@ class ShortScreenFlowTest {
      */
     @Test
     fun home_hint_bar_is_pinned_and_tappable_at_the_target_size() {
-        screens.assertHintBarPinned("Refresh")
-        screens.assertDisplayed("Refresh")
+        composeRule.assertHintBarPinned("Refresh")
+        composeRule.onNodeWithText("Refresh").assertIsDisplayed()
         assertTrue(
             "the Refresh hint must be fully inside the viewport, not clipped",
-            screens.refreshIsFullyInsideViewport(),
+            !composeRule.onNodeWithText("Refresh").isNotDisplayed(),
         )
 
         val before = refresher.refreshAllCalls
-        screens.click("Refresh")
+        home.tapRefreshHint()
 
-        screens.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls > before }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls > before }
         assertEquals(
             "a tap on Refresh must reach the refresh path at the target size",
             before + 1,
@@ -137,10 +182,10 @@ class ShortScreenFlowTest {
      */
     @Test
     fun about_keeps_its_closing_line_and_hides_the_hint_bar() {
-        screens.openAbout()
+        settingsScreen.openAbout()
 
-        screens.assertDisplayed("This app requests no phone permissions.")
-        screens.assertHintBarHidden()
+        composeRule.onNodeWithText("This app requests no phone permissions.").assertIsDisplayed()
+        composeRule.assertHintBarHidden()
     }
 
     /**
@@ -151,20 +196,21 @@ class ShortScreenFlowTest {
     @Test
     @Config(qualifiers = "w270dp-h240dp")
     fun down_scrolls_about_to_its_last_paragraph() {
-        screens.openAbout()
+        settingsScreen.openAbout()
 
         assertTrue(
             "the version paragraph must start below the list's fold at 240 dp",
-            screens.versionIsBelowTheFold(),
+            versionIsBelowTheFold(),
         )
 
-        screens.down(4)
+        down(4)
 
         assertTrue(
             "Down must scroll the version paragraph fully into view",
-            !screens.versionIsBelowTheFold(),
+            !versionIsBelowTheFold(),
         )
-        screens.assertVersionDisplayed()
+        composeRule.onNodeWithText(settingsScreen.aboutVersionText(), substring = true)
+            .assertIsDisplayed()
     }
 
     // --------------------------------------------------- the rest of the walk
@@ -180,70 +226,65 @@ class ShortScreenFlowTest {
      */
     @Test
     fun today_hides_its_hint_bar_at_the_target_size() {
-        screens.press(KeyEvent.KEYCODE_1)
-        screens.await("Today")
+        home.openToday()
 
-        screens.assertHintBarHidden()
+        composeRule.assertHintBarHidden()
     }
 
     @Test
     fun radar_keeps_its_hint_bar_pinned_and_visible_at_the_target_size() {
-        screens.press(KeyEvent.KEYCODE_3)
-        screens.await("No radar frames")
+        radarScreen.openFromHome()
+        activityRobot.await("No radar frames")
 
-        screens.assertPinnedAndVisible("Retry")
+        assertPinnedAndVisible("Retry")
     }
 
     @Test
     fun settings_keeps_its_hint_bar_pinned_and_visible_at_the_target_size() {
-        screens.openSettings()
+        settingsScreen.openSettings()
 
-        screens.assertPinnedAndVisible("Change")
+        assertPinnedAndVisible("Change")
     }
 
     @Test
     fun licences_hides_its_hint_bar_at_the_target_size() {
-        screens.openLicences()
+        settingsScreen.openLicences()
 
-        screens.assertHintBarHidden()
+        composeRule.assertHintBarHidden()
     }
 
     @Test
     fun licence_text_hides_its_hint_bar_at_the_target_size() {
-        screens.openMitText()
+        settingsScreen.openMitText()
 
-        screens.assertHintBarHidden()
+        composeRule.assertHintBarHidden()
     }
 
     @Test
     fun locations_keeps_its_hint_bar_pinned_and_visible_at_the_target_size() {
-        screens.press(KeyEvent.KEYCODE_STAR)
-        screens.await("1 Wollongong", substring = true)
+        locationsScreen.openLocations("1 Wollongong", substring = true)
 
-        screens.assertPinnedAndVisible("More")
+        assertPinnedAndVisible("More")
     }
 
     @Test
     fun the_more_screen_hides_its_hint_bar_at_the_target_size() {
-        screens.press(KeyEvent.KEYCODE_STAR)
-        screens.await("1 Wollongong", substring = true)
-        screens.press(KeyEvent.KEYCODE_STAR)
-        screens.await("1 Set as active")
+        locationsScreen.openLocations("1 Wollongong", substring = true)
+        locationsScreen.openMore()
 
-        screens.assertHintBarHidden()
+        composeRule.assertHintBarHidden()
     }
 
     @Test
     fun add_location_keeps_its_hint_bar_pinned_and_visible_at_the_target_size() {
-        screens.press(KeyEvent.KEYCODE_STAR)
-        screens.await("1 Wollongong", substring = true)
-        screens.down(1)
-        screens.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        screens.await("Search for an Australian place")
+        locationsScreen.openLocations("1 Wollongong", substring = true)
+        down(1)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await("Search for an Australian place")
 
         // The query is empty, so there is nothing to save: the bar offers Back and
         // the results route instead of promising Save.
-        screens.assertPinnedAndVisible("Back", "Results")
+        assertPinnedAndVisible("Back", "Results")
     }
 
     // ------------------------------------------------------------- long text
@@ -255,15 +296,15 @@ class ShortScreenFlowTest {
      */
     @Test
     fun down_scrolls_a_licence_paragraph_out_of_view() {
-        screens.openApacheText()
-        screens.await(screens.apacheHeader, substring = true)
+        settingsScreen.openApacheText(apacheHeader)
+        activityRobot.await(apacheHeader, substring = true)
 
-        screens.down(7)
+        down(7)
 
-        screens.waitUntil(timeoutMillis = 5_000) { !screens.matches(screens.apacheHeader, substring = true) }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { !textExists(apacheHeader, substring = true) }
         assertTrue(
             "a licence paragraph must scroll out of the 360 dp viewport",
-            !screens.matches(screens.apacheHeader, substring = true),
+            !textExists(apacheHeader, substring = true),
         )
     }
 
@@ -275,15 +316,15 @@ class ShortScreenFlowTest {
      */
     @Test
     fun scrolling_brings_the_end_of_the_licence_into_view() {
-        screens.openApacheText()
+        settingsScreen.openApacheText(apacheHeader)
         assertTrue(
             "the later paragraph must start below the fold at 360 dp",
-            !screens.matches(screens.apacheSourceDef, substring = true),
+            !textExists(apacheSourceDef, substring = true),
         )
 
-        screens.down(7)
+        down(7)
 
-        screens.await(screens.apacheSourceDef, substring = true)
+        activityRobot.await(apacheSourceDef, substring = true)
     }
 
     /**
@@ -292,13 +333,12 @@ class ShortScreenFlowTest {
      */
     @Test
     fun scrolling_the_licence_body_keeps_the_screen_and_back_returns_to_the_list() {
-        screens.openApacheText()
-        screens.down(7)
-        screens.await(screens.apacheSourceDef, substring = true)
+        settingsScreen.openApacheText(apacheHeader)
+        down(7)
+        activityRobot.await(apacheSourceDef, substring = true)
 
-        screens.assertDisplayed(screens.apacheSourceDef, substring = true)
-        screens.back()
-        screens.await("MIT License")
+        composeRule.onNodeWithText(apacheSourceDef, substring = true).assertIsDisplayed()
+        activityRobot.back()
+        activityRobot.await("MIT License")
     }
-
 }

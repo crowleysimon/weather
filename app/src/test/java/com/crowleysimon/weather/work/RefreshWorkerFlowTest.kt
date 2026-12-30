@@ -1,9 +1,15 @@
 package com.crowleysimon.weather.work
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
+import androidx.work.testing.TestListenableWorkerBuilder
+import com.crowleysimon.weather.MainActivity
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.testing.ForecastTestServer
@@ -12,14 +18,13 @@ import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
 import com.crowleysimon.weather.testing.realForecastFixture
 import com.crowleysimon.weather.testing.saveSample
-import com.crowleysimon.weather.testing.robots.work.RefreshScreenRobot
-import com.crowleysimon.weather.testing.robots.work.RefreshWorkerRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,7 +66,7 @@ class RefreshWorkerFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val refreshScreen = RefreshScreenRobot()
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -77,13 +82,11 @@ class RefreshWorkerFlowTest {
 
     private lateinit var context: Context
     private lateinit var server: ForecastTestServer
-    private lateinit var worker: RefreshWorkerRobot
 
     @Before
     fun setUp() {
         hiltRule.inject()
         context = ApplicationProvider.getApplicationContext()
-        worker = RefreshWorkerRobot(context, workerFactory)
         server = ForecastTestServer()
         openMeteo.server = server
         runBlocking {
@@ -92,7 +95,7 @@ class RefreshWorkerFlowTest {
         }
         // The screen is up and showing the seeded reading, so every assertion after a
         // worker run is a change *from* something rather than from an empty screen.
-        refreshScreen.awaitInitialForecast()
+        await("9.7°")
     }
 
     @After
@@ -102,6 +105,26 @@ class RefreshWorkerFlowTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private fun await(text: String) {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun matches(text: String) =
+        composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    private fun runWorker(): ListenableWorker.Result {
+        var result: ListenableWorker.Result? = null
+        runTest {
+            val worker = TestListenableWorkerBuilder<RefreshWorker>(context)
+                .setWorkerFactory(workerFactory)
+                .build()
+            result = worker.doWork()
+        }
+        return checkNotNull(result)
+    }
 
     /** The temperature Home is showing, read out of the real Room database. */
     private fun storedTemperature(id: String? = null): Double? = runBlocking {
@@ -123,12 +146,14 @@ class RefreshWorkerFlowTest {
     fun the_graph_builds_the_worker_and_its_fetch_lands_in_room_and_on_screen() {
         server.enqueue(realForecastFixture())
 
-        val result = worker.runWorker()
+        val result = runWorker()
 
         assertEquals(ListenableWorker.Result.success(), result)
         assertEquals(8.7, storedTemperature()!!, 0.001)
-        refreshScreen.awaitRefreshedForecast()
-        refreshScreen.assertWollongongForecast()
+        await("8.7°")
+        composeRule.onNodeWithText("Wollongong, New South Wales").assertIsDisplayed()
+        composeRule.onNodeWithText("8.7°").assertIsDisplayed()
+        composeRule.onNodeWithText("Overcast").assertIsDisplayed()
     }
 
     /**
@@ -144,14 +169,14 @@ class RefreshWorkerFlowTest {
         server.enqueue(realForecastFixture())
         server.enqueue(realForecastFixture())
 
-        val result = worker.runWorker()
+        val result = runWorker()
 
         assertEquals(ListenableWorker.Result.success(), result)
         // Two active locations, two forecast requests: the second is not skipped.
         assertEquals(2, server.requests.count { it.url.encodedPath == "/v1/forecast" })
         assertEquals(8.7, storedTemperature(wollongongId)!!, 0.001)
         assertEquals(8.7, storedTemperature(canberraId)!!, 0.001)
-        refreshScreen.awaitRefreshedForecast()
+        await("8.7°")
     }
 
     // ------------------------------------------------------------ failure path
@@ -168,7 +193,7 @@ class RefreshWorkerFlowTest {
     fun a_failed_fetch_makes_the_worker_retry_and_leaves_the_last_good_reading_alone() {
         server.enqueueError()
 
-        val result = worker.runWorker()
+        val result = runWorker()
 
         assertEquals(
             "a failed fetch must ask WorkManager for a retry",
@@ -176,7 +201,7 @@ class RefreshWorkerFlowTest {
             result,
         )
         assertEquals(9.7, storedTemperature()!!, 0.001)
-        assertTrue("the screen must keep the last good reading", refreshScreen.hasReading(9.7))
+        assertTrue("the screen must keep the last good reading", matches("9.7°"))
     }
 
     /** A malformed body is permanent: retrying cannot repair its schema. */
@@ -184,7 +209,7 @@ class RefreshWorkerFlowTest {
     fun a_malformed_payload_fails_permanently_without_a_crash() {
         server.enqueue("""{"generationtime_ms":0.1}""")
 
-        val result = worker.runWorker()
+        val result = runWorker()
 
         assertEquals(ListenableWorker.Result.failure(), result)
         assertEquals(9.7, storedTemperature()!!, 0.001)
@@ -198,14 +223,14 @@ class RefreshWorkerFlowTest {
     @Test
     fun a_retry_after_a_failure_recovers() {
         server.enqueueError()
-        assertEquals(ListenableWorker.Result.retry(), worker.runWorker())
+        assertEquals(ListenableWorker.Result.retry(), runWorker())
         assertEquals(9.7, storedTemperature()!!, 0.001)
 
         server.enqueue(realForecastFixture())
 
-        assertEquals(ListenableWorker.Result.success(), worker.runWorker())
+        assertEquals(ListenableWorker.Result.success(), runWorker())
         assertEquals(8.7, storedTemperature()!!, 0.001)
-        refreshScreen.awaitRefreshedForecast()
+        await("8.7°")
     }
 
     // ------------------------------------------------------------------ empty
@@ -217,10 +242,10 @@ class RefreshWorkerFlowTest {
     @Test
     fun a_run_with_no_saved_locations_succeeds_without_calling_the_api() {
         runBlocking { locations.delete(locations.allActive().single().id) }
-        refreshScreen.awaitEmptyLocations()
+        await("No saved location")
         val before = server.requests.size
 
-        val result = worker.runWorker()
+        val result = runWorker()
 
         assertEquals(ListenableWorker.Result.success(), result)
         assertEquals("an empty graph must not call the API", before, server.requests.size)

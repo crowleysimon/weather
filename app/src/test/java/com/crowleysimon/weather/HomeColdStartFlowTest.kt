@@ -1,9 +1,14 @@
 package com.crowleysimon.weather
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ActivityScenario
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.robots.host.ColdStartHostRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -33,10 +38,8 @@ class HomeColdStartFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
-    private val coldStart = ColdStartHostRobot()
-
     @get:Rule(order = 1)
-    val composeRule = coldStart.composeRule
+    val composeRule = createEmptyComposeRule()
 
     @Inject
     lateinit var locations: LocationRepository
@@ -55,11 +58,31 @@ class HomeColdStartFlowTest {
 
     @After
     fun tearDown() {
-        coldStart.restoreClockAutoAdvance()
+        composeRule.mainClock.autoAdvance = true
     }
 
     @Test
     fun a_cold_start_with_a_saved_location_never_shows_the_empty_home() {
-        coldStart.assertSavedLocationSkipsEmptyHomeDuringColdStart()
+        composeRule.mainClock.autoAdvance = false
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.mainClock.advanceTimeByFrame()
+
+            composeRule.onAllNodesWithText("No saved location").assertCountEquals(0)
+            composeRule.onAllNodesWithText("Press OK to add one").assertCountEquals(0)
+            composeRule.onNodeWithText("Loading…").assertExists()
+
+            composeRule.mainClock.autoAdvance = true
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("Manly, New South Wales").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Manly, New South Wales").assertIsDisplayed()
+
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("9.7°").assertIsDisplayed()
+            composeRule.onAllNodesWithText("No saved location").assertCountEquals(0)
+        }
     }
 }

@@ -1,11 +1,18 @@
 package com.crowleysimon.weather
 
 import android.view.KeyEvent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
-import com.crowleysimon.weather.testing.robots.appearance.FocusAppearanceRobot
+import com.crowleysimon.weather.testing.dispatchKey
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -53,12 +60,8 @@ class FocusAppearanceFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
-    private val activityRobot = WeatherActivityRobot()
-
     @get:Rule(order = 1)
-    val composeRule = activityRobot.composeRule
-
-    private val appearance = FocusAppearanceRobot(activityRobot)
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var locations: LocationRepository
@@ -75,7 +78,13 @@ class FocusAppearanceFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        appearance.await(homeFirstRow)
+        await(homeFirstRow)
+    }
+
+    private fun await(text: String) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     /**
@@ -85,25 +94,57 @@ class FocusAppearanceFlowTest {
      */
     @Test
     fun the_focused_row_paints_a_border_the_unfocused_row_does_not() {
-        appearance.waitForIdle()
+        composeRule.waitForIdle()
 
         // Known opaque pixel first: a legacy-graphics capture would be transparent
         // and every comparison below would pass against nothing.
-        assertTrue("the window capture must contain opaque pixels", appearance.rootHasOpaquePixel())
+        val root = composeRule.onRoot().captureToImage().toPixelMap()
+        assertTrue("the window capture must contain opaque pixels", root.hasOpaquePixel())
 
-        val focused = appearance.captureRow(homeFirstRow)
-        assertTrue("the focused row capture must be real", focused.hasOpaquePixel)
+        val focused = captureRow(homeFirstRow)
+        assertTrue("the focused row capture must be real", focused.hasOpaquePixel())
+        val focusedFill = focused[focused.width / 2, focused.height / 2]
         assertNotNull(
             "a focused row must paint a border line distinct from its fill",
-            focused.borderColour,
+            findBorderLine(focused, focusedFill),
         )
 
-        appearance.moveFocusDown()
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
 
-        val unfocused = appearance.captureRow(homeFirstRow)
+        val unfocused = captureRow(homeFirstRow)
+        val unfocusedFill = unfocused[unfocused.width / 2, unfocused.height / 2]
         assertNull(
             "an unfocused row must not paint the focus border",
-            unfocused.borderColour,
+            findBorderLine(unfocused, unfocusedFill),
         )
+    }
+
+    private fun captureRow(text: String): PixelMap =
+        composeRule.onNodeWithText(text).captureToImage().toPixelMap()
+
+    private fun PixelMap.hasOpaquePixel(): Boolean {
+        for (x in 0 until width step 4) {
+            for (y in 0 until height step 4) {
+                if (this[x, y].alpha == 1f) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * The row's outermost stroke, if it has one: a horizontal line — uniform across
+     * the central half of the width — whose colour is not the row's own fill. The
+     * capture's bounds are the row's border box, so a 2 dp stroke at the edge shows
+     * up on one of the first rows; an unfocused row's top band is its fill all the
+     * way up, and this returns null.
+     */
+    private fun findBorderLine(pixels: PixelMap, fill: Color): Color? {
+        for (y in 0 until minOf(12, pixels.height)) {
+            val colours = ((pixels.width / 4) until (pixels.width * 3 / 4)).map { x -> pixels[x, y] }
+            val first = colours.first()
+            if (first != fill && colours.all { it == first }) return first
+        }
+        return null
     }
 }

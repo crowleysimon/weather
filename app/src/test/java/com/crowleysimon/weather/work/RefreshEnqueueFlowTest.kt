@@ -1,17 +1,23 @@
 package com.crowleysimon.weather.work
 
 import android.content.Context
+import android.view.KeyEvent
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.crowleysimon.weather.MainActivity
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.TestSchedulerBinding
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.robots.work.RefreshScreenRobot
-import com.crowleysimon.weather.testing.robots.work.RefreshWorkManagerBeforeActivityRule
-import com.crowleysimon.weather.testing.robots.work.RefreshWorkRobot
+import com.crowleysimon.weather.testing.dispatchKey
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -20,10 +26,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -62,10 +71,27 @@ class RefreshEnqueueFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val workManagerRule = RefreshWorkManagerBeforeActivityRule(hiltRule, { context }) { workerFactory }
+    val workManagerRule = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                // Injection resolves the graph's own worker factory; the test
+                // WorkManager then gets exactly the configuration production uses.
+                hiltRule.inject()
+                WorkManagerTestInitHelper.initializeTestWorkManager(
+                    context,
+                    Configuration.Builder()
+                        .setMinimumLoggingLevel(android.util.Log.DEBUG)
+                        .setExecutor(SynchronousExecutor())
+                        .setWorkerFactory(workerFactory)
+                        .build(),
+                )
+                base.evaluate()
+            }
+        }
+    }
 
     @get:Rule(order = 2)
-    val refreshScreen = RefreshScreenRobot()
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -78,15 +104,14 @@ class RefreshEnqueueFlowTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private val refreshWork: RefreshWorkRobot by lazy {
-        RefreshWorkRobot(context, refreshScreen)
-    }
+    private val workManager: WorkManager
+        get() = WorkManager.getInstance(context)
 
     @Before
     fun setUp() {
         // One saved location, so Home numbers Settings as row 5.
         runBlocking { locations.addSample() }
-        refreshScreen.awaitTodayRow()
+        await("1 Today")
     }
 
     @After
@@ -95,6 +120,44 @@ class RefreshEnqueueFlowTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private fun await(text: String) {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun press(keyCode: Int) {
+        composeRule.activity.dispatchKey(keyCode)
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Polls the real WorkManager until the app's one unique periodic request exists
+     * and satisfies [condition] — the condition-based wait family §6 asks for, not a
+     * settle-then-assert race. A tight loop idles the main looper (which is how the
+     * activity's collector and the enqueue run under Robolectric) with a short real
+     * sleep so DataStore's IO threads get time; the deadline is a real clock, not
+     * Robolectric's pausable one.
+     */
+    private fun awaitUniqueRefreshWork(what: String, condition: (WorkInfo) -> Boolean): WorkInfo {
+        val deadline = System.nanoTime() + 15_000_000_000L
+        var last: List<WorkInfo> = emptyList()
+        while (System.nanoTime() < deadline) {
+            last = workManager
+                .getWorkInfosForUniqueWork(WorkManagerRefreshScheduler.REFRESH_WORK_NAME)
+                .get()
+            val info = last.singleOrNull()
+            if (info != null && condition(info)) return info
+            composeRule.waitForIdle()
+            Thread.sleep(10)
+        }
+        fail(
+            "timed out waiting for $what under " +
+                "'${WorkManagerRefreshScheduler.REFRESH_WORK_NAME}'; unique work was $last",
+        )
+        error("unreachable")
+    }
 
     private fun periodOf(hours: Int): Long = hours * 60L * 60L * 1000L
 
@@ -107,7 +170,7 @@ class RefreshEnqueueFlowTest {
      */
     @Test
     fun cold_launch_schedules_the_default_interval() {
-        val info = refreshWork.awaitUniqueRefreshWork("the cold-launch schedule") {
+        val info = awaitUniqueRefreshWork("the cold-launch schedule") {
             it.periodicityInfo != null
         }
 
@@ -123,12 +186,13 @@ class RefreshEnqueueFlowTest {
      */
     @Test
     fun choosing_the_interval_reschedules_the_real_work() {
-        refreshScreen.openRefreshIntervalSettings()
+        press(KeyEvent.KEYCODE_5)
+        await("1 Refresh interval: 1 hour")
 
-        refreshScreen.increaseRefreshInterval()
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        refreshScreen.awaitRefreshInterval(3)
-        val info = refreshWork.awaitUniqueRefreshWork("the 3 h schedule") {
+        await("1 Refresh interval: 3 hours")
+        val info = awaitUniqueRefreshWork("the 3 h schedule") {
             it.periodicityInfo?.repeatIntervalMillis == periodOf(3)
         }
         assertEquals(periodOf(3), info.periodicityInfo!!.repeatIntervalMillis)
@@ -141,16 +205,17 @@ class RefreshEnqueueFlowTest {
      */
     @Test
     fun scheduling_again_updates_the_one_work_in_place() {
-        refreshScreen.openRefreshIntervalSettings()
-        refreshScreen.increaseRefreshInterval()
-        val first = refreshWork.awaitUniqueRefreshWork("the 3 h schedule") {
+        press(KeyEvent.KEYCODE_5)
+        await("1 Refresh interval: 1 hour")
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        val first = awaitUniqueRefreshWork("the 3 h schedule") {
             it.periodicityInfo?.repeatIntervalMillis == periodOf(3)
         }
 
-        refreshScreen.increaseRefreshInterval()
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        refreshScreen.awaitRefreshInterval(6)
-        val second = refreshWork.awaitUniqueRefreshWork("the updated 6 h schedule") {
+        await("1 Refresh interval: 6 hours")
+        val second = awaitUniqueRefreshWork("the updated 6 h schedule") {
             it.periodicityInfo?.repeatIntervalMillis == periodOf(6)
         }
         assertEquals(
@@ -163,7 +228,7 @@ class RefreshEnqueueFlowTest {
     /** W08: the real enqueue's constraint, recorded so it cannot drift silently. */
     @Test
     fun the_scheduled_refresh_requires_a_connection() {
-        val info = refreshWork.awaitUniqueRefreshWork("the cold-launch schedule") {
+        val info = awaitUniqueRefreshWork("the cold-launch schedule") {
             it.periodicityInfo != null
         }
 

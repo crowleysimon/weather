@@ -1,6 +1,24 @@
 package com.crowleysimon.weather.ui.screens.home
 
 import android.content.Context
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -18,8 +36,7 @@ import com.crowleysimon.weather.network.HourlyBlock
 import com.crowleysimon.weather.network.OpenMeteoForecast
 import com.crowleysimon.weather.testing.FakeRefresher
 import com.crowleysimon.weather.testing.ScreenHost
-import com.crowleysimon.weather.testing.robots.ScreenTestHarness
-import com.crowleysimon.weather.testing.robots.home.HomeScreenRobot
+import com.crowleysimon.weather.testing.assertHintBarPinned
 import com.crowleysimon.weather.work.RefreshState
 import com.crowleysimon.weather.testing.testSettingsStore
 import com.crowleysimon.weather.ui.components.WEATHER_ICON_TAG
@@ -41,6 +58,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -52,9 +70,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w360dp-h800dp")
 class HomeScreenTest {
     @get:Rule
-    val screen = ScreenTestHarness()
-
-    private val home = HomeScreenRobot(screen)
+    val composeRule = createComposeRule()
 
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clock = Clock.fixed(Instant.parse("2026-09-21T09:45:00Z"), ZoneOffset.UTC)
@@ -92,13 +108,20 @@ class HomeScreenTest {
         refresher = FakeRefresher()
         viewModel = HomeViewModel(locations, forecasts, settings, RefreshState(refresher), clock)
         val controller = AppController(navigator, cycleActiveLocation)
-        screen.setContent {
+        composeRule.setContent {
             WeatherTheme {
                 ScreenHost {
                     HomeScreen(navigator = navigator, controller = controller, viewModel = viewModel)
                 }
             }
         }
+    }
+
+    private fun assertEventually(text: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(text, substring = true).assertExists()
     }
 
     private suspend fun seedWithForecast(
@@ -159,17 +182,17 @@ class HomeScreenTest {
             seedWithForecast()
             setContent(Navigator())
 
-            home.awaitText("9.7°")
-            home.awaitText("Overcast")
-            home.awaitText("Feels like 6.0°")
-            home.awaitText("Humidity 81%")
-            home.awaitText("Wind 19 km/h · ESE")
-            home.awaitText("Rain possible 8 pm")
-            home.awaitText("1 Today")
-            home.awaitText("5 Settings")
-            home.assertTextExists("Call")
-            home.assertTextExists("Refresh")
-            home.assertHintBarPinned("Refresh")
+            assertEventually("9.7°")
+            assertEventually("Overcast")
+            assertEventually("Feels like 6.0°")
+            assertEventually("Humidity 81%")
+            assertEventually("Wind 19 km/h · ESE")
+            assertEventually("Rain possible 8 pm")
+            assertEventually("1 Today")
+            assertEventually("5 Settings")
+            composeRule.onNodeWithText("Call").assertExists()
+            composeRule.onNodeWithText("Refresh").assertExists()
+            composeRule.assertHintBarPinned(label = "Refresh")
         }
     }
 
@@ -185,14 +208,17 @@ class HomeScreenTest {
         forecasts = ForecastRepository(HeldForecastDao(release, clock.millis()), clock)
         setContent(Navigator())
 
-        home.awaitText("1 Today")
-        home.assertTextDisplayed("1 Today", substring = true)
-        home.assertTextDisplayed("Loading…", substring = true)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText("1 Today", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("1 Today", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Loading…", substring = true).assertIsDisplayed()
 
         release.complete(Unit)
 
-        home.awaitText("9.7°")
-        home.assertTextCount("Loading…", expected = 0, substring = true)
+        assertEventually("9.7°")
+        composeRule.onAllNodes(hasText("Loading…", substring = true)).assertCountEquals(0)
     }
 
     @Test
@@ -201,8 +227,8 @@ class HomeScreenTest {
             seedWithForecast()
             setContent(Navigator())
 
-            home.awaitText("9.7°")
-            home.assertTagCount(WEATHER_ICON_TAG, expected = 1)
+            assertEventually("9.7°")
+            composeRule.onAllNodesWithTag(WEATHER_ICON_TAG).assertCountEquals(1)
         }
     }
 
@@ -212,8 +238,8 @@ class HomeScreenTest {
             seedWithForecast()
             setContent(Navigator())
 
-            home.awaitText("Rain today 29%")
-            home.awaitText("Rain next 3 days 90%")
+            assertEventually("Rain today 29%")
+            assertEventually("Rain next 3 days 90%")
         }
     }
 
@@ -223,9 +249,9 @@ class HomeScreenTest {
             seedWithForecast(daily = null)
             setContent(Navigator())
 
-            home.awaitText("9.7°")
-            home.assertTextCount("Rain today", expected = 0, substring = true)
-            home.assertTextCount("Rain next 3 days", expected = 0, substring = true)
+            assertEventually("9.7°")
+            composeRule.onAllNodes(hasText("Rain today", substring = true)).assertCountEquals(0)
+            composeRule.onAllNodes(hasText("Rain next 3 days", substring = true)).assertCountEquals(0)
         }
     }
 
@@ -238,8 +264,8 @@ class HomeScreenTest {
         }
         setContent(Navigator())
 
-        home.awaitText("Not yet updated")
-        home.awaitText("No forecast yet")
+        assertEventually("Not yet updated")
+        assertEventually("No forecast yet")
     }
 
     @Test
@@ -248,9 +274,9 @@ class HomeScreenTest {
             val navigator = Navigator()
             setContent(navigator)
 
-            home.awaitText("No saved location")
-            home.awaitText("Press OK to add one")
-            home.awaitText("1 Add location")
+            assertEventually("No saved location")
+            assertEventually("Press OK to add one")
+            assertEventually("1 Add location")
         }
     }
 
@@ -260,10 +286,10 @@ class HomeScreenTest {
 
         // No saved place: Call has no place to refresh and `#` nothing to cycle,
         // so only `* Locations` is live.
-        home.awaitText("No saved location")
-        home.assertTagCount("hint-Call", expected = 0)
-        home.assertTagCount("hint-#", expected = 0)
-        home.assertTagCount("hint-*", expected = 1)
+        assertEventually("No saved location")
+        assertEquals(0, hintCount("hint-Call"))
+        assertEquals(0, hintCount("hint-#"))
+        assertEquals(1, hintCount("hint-*"))
 
         // One place: Call refreshes it, but `#` still has nowhere to cycle.
         runBlocking {
@@ -271,9 +297,9 @@ class HomeScreenTest {
                 GeoResult("Wollongong", "New South Wales", -34.42, 150.89, "Australia/Sydney"),
             )
         }
-        home.awaitTagCount("hint-Call", expected = 1)
-        home.assertTagCount("hint-#", expected = 0)
-        home.assertTagCount("hint-*", expected = 1)
+        awaitHintCount("hint-Call", 1)
+        assertEquals(0, hintCount("hint-#"))
+        assertEquals(1, hintCount("hint-*"))
 
         // Two places: `#` becomes a live shortcut.
         runBlocking {
@@ -281,9 +307,16 @@ class HomeScreenTest {
                 GeoResult("Canberra", "Australian Capital Territory", -35.28, 149.13, "Australia/Sydney"),
             )
         }
-        home.awaitTagCount("hint-#", expected = 1)
-        home.assertTagCount("hint-Call", expected = 1)
-        home.assertTagCount("hint-*", expected = 1)
+        awaitHintCount("hint-#", 1)
+        assertEquals(1, hintCount("hint-Call"))
+        assertEquals(1, hintCount("hint-*"))
+    }
+
+    private fun hintCount(tag: String) =
+        composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    private fun awaitHintCount(tag: String, count: Int) {
+        composeRule.waitUntil(timeoutMillis = 5_000) { hintCount(tag) == count }
     }
 
     /**
@@ -305,13 +338,13 @@ class HomeScreenTest {
         val navigator = Navigator()
         setContent(navigator, cycleActiveLocation = { cycles++; true })
 
-        home.awaitTagCount("hint-*", expected = 1)
-        home.clickTag("hint-*")
+        awaitHintCount("hint-*", 1)
+        composeRule.onNodeWithTag("hint-*").performClick()
         assertEquals(Screen.Locations, navigator.current)
         navigator.pop()
 
-        home.awaitTagCount("hint-#", expected = 1)
-        home.clickTag("hint-#")
+        awaitHintCount("hint-#", 1)
+        composeRule.onNodeWithTag("hint-#").performClick()
         assertEquals("the `#` tap must cycle the active location", 1, cycles)
     }
 
@@ -320,13 +353,18 @@ class HomeScreenTest {
         runBlocking {
             setContent(Navigator())
         }
-        home.awaitText("Press OK to add one")
+        assertEventually("Press OK to add one")
 
-        home.pressDown(times = 3)
-        home.waitForIdle()
+        repeat(3) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        }
+        composeRule.waitForIdle()
 
-        home.assertSelectedRow("4 Settings")
-        home.assertTextCount("Press OK to add one", expected = 0)
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("4 Settings")),
+            useUnmergedTree = true,
+        ).assertIsSelected()
+        composeRule.onAllNodes(hasText("Press OK to add one")).assertCountEquals(0)
     }
 
     @Test
@@ -335,23 +373,31 @@ class HomeScreenTest {
             seedWithForecast()
             val navigator = Navigator()
             setContent(navigator)
-            home.awaitText("5 Settings")
+            assertEventually("5 Settings")
 
-            home.pressDown(times = 4)
-            home.waitForIdle()
-            home.assertSelectedRow("5 Settings")
+            repeat(4) {
+                composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNode(
+                isSelected() and hasAnyDescendant(hasText("5 Settings")),
+                useUnmergedTree = true,
+            ).assertIsSelected()
 
             // Removing the last place swaps Today/Week for the Add row, so the
             // five-row menu becomes four and the remembered index 4 is past the
             // end. Without a clamp no row is selected and OK does nothing.
             locations.delete(locations.observeAll().first().single().id)
-            home.awaitText("1 Add location")
-            home.waitForIdle()
+            assertEventually("1 Add location")
+            composeRule.waitForIdle()
 
-            home.assertSelectedRow("4 Settings")
+            composeRule.onNode(
+                isSelected() and hasAnyDescendant(hasText("4 Settings")),
+                useUnmergedTree = true,
+            ).assertIsSelected()
 
-            home.pressOk()
-            home.waitUntil(timeoutMillis = 2_000) { navigator.current == Screen.Settings }
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+            composeRule.waitUntil(timeoutMillis = 2_000) { navigator.current == Screen.Settings }
             assertEquals(Screen.Settings, navigator.current)
         }
     }
@@ -369,13 +415,18 @@ class HomeScreenTest {
     fun growing_the_conditions_block_keeps_the_selected_settings_row_visible() {
         runBlocking { seedWithForecast(hourlyRainProbability = 10) }
         setContent(Navigator())
-        home.awaitText("9.7°")
-        home.awaitText("Rain today 29%")
-        home.assertTextCount("Rain possible", expected = 0, substring = true)
+        assertEventually("9.7°")
+        assertEventually("Rain today 29%")
+        composeRule.onAllNodes(hasText("Rain possible", substring = true)).assertCountEquals(0)
 
-        home.pressDown(times = 4)
-        home.waitForIdle()
-        home.assertSelectedRow("5 Settings", displayed = true)
+        repeat(4) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            useUnmergedTree = true,
+        ).assertIsSelected().assertIsDisplayed()
 
         // The active location refreshes and the block gains its next-rain line
         // while Settings stays selected.
@@ -385,12 +436,34 @@ class HomeScreenTest {
                 locationId = locations.observeAll().first().single().id,
             )
         }
-        home.awaitText("Rain possible 8 pm")
+        assertEventually("Rain possible 8 pm")
 
-        home.awaitSettingsRowInsideList()
-        home.assertSettingsRowInsideList()
-        home.assertSelectedRow("5 Settings", displayed = true)
+        composeRule.waitUntil(timeoutMillis = 5_000) { settingsRowFitsInsideTheList() }
+        assertTrue(
+            "the selected Settings row must stay fully above the pinned hint bar",
+            settingsRowFitsInsideTheList(),
+        )
+        composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            useUnmergedTree = true,
+        ).assertIsSelected().assertIsDisplayed()
     }
+
+    /**
+     * The selected Settings row's bounds against the list viewport, not the root:
+     * the hint bar is outside the list, so a row under the bar is still inside the
+     * root and would pass a root-bounds check.
+     */
+    private fun settingsRowFitsInsideTheList(): Boolean = runCatching {
+        // Unclipped, because a row clipped by the lazy list reports the clipped
+        // edge as its bottom and would pass against the viewport bounds.
+        val viewport = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        val row = composeRule.onNode(
+            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        row.top >= viewport.top && row.bottom <= viewport.bottom + 1.dp
+    }.getOrDefault(false)
 
     @Test
     fun empty_state_menu_has_no_rows_that_lead_to_an_empty_screen() {
@@ -398,11 +471,11 @@ class HomeScreenTest {
             val navigator = Navigator()
             setContent(navigator)
 
-            home.awaitText("No saved location")
+            assertEventually("No saved location")
             // Today and Week would only show "No hours to show" / "No forecast yet";
             // they must stay out of the menu until a location exists.
-            home.assertTextCount("Today", expected = 0, substring = true)
-            home.assertTextCount("Week", expected = 0, substring = true)
+            composeRule.onAllNodes(hasText("Today", substring = true)).assertCountEquals(0)
+            composeRule.onAllNodes(hasText("Week", substring = true)).assertCountEquals(0)
 
             val actionableRows = listOf(
                 "1 Add location" to Screen.AddLocation,
@@ -411,7 +484,7 @@ class HomeScreenTest {
                 "4 Settings" to Screen.Settings,
             )
             actionableRows.forEach { (label, screen) ->
-                home.clickDisplayedText(label)
+                composeRule.onNodeWithText(label).assertIsDisplayed().performClick()
                 assertEquals(screen, navigator.current)
                 navigator.pop()
             }
@@ -423,10 +496,10 @@ class HomeScreenTest {
         runBlocking { seedWithForecast() }
         setContent(Navigator())
 
-        home.awaitText("Refresh")
-        home.clickText("Refresh")
+        assertEventually("Refresh")
+        composeRule.onNodeWithText("Refresh").performClick()
 
-        home.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls == 1 }
+        composeRule.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls == 1 }
     }
 
     @Test
@@ -435,11 +508,11 @@ class HomeScreenTest {
             seedWithForecast()
             val navigator = Navigator()
             setContent(navigator)
-            home.awaitText("3 Radar")
+            assertEventually("3 Radar")
 
-            home.pressThree()
+            composeRule.onRoot().performKeyInput { pressKey(Key.Three) }
 
-            home.waitUntil(timeoutMillis = 2_000) { navigator.current == Screen.Radar }
+            composeRule.waitUntil(timeoutMillis = 2_000) { navigator.current == Screen.Radar }
             assertEquals(Screen.Radar, navigator.current)
         }
     }
