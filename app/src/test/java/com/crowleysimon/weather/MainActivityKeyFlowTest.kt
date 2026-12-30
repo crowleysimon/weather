@@ -215,7 +215,9 @@ class MainActivityKeyFlowTest {
 
     private fun openSettings() {
         awaitHome()
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await(settingsFirstRow)
     }
 
@@ -305,15 +307,15 @@ class MainActivityKeyFlowTest {
         await(weekToday)
     }
 
-    /** A real hold: four direction events walk Home's list onto row 5, Settings. */
+    /** A real hold: two direction events walk Home's list onto row 3, Radar. */
     @Test
     fun a_held_direction_key_keeps_moving_focus() {
         awaitHome()
 
-        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN)
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 2)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await(settingsFirstRow)
+        await("No radar frames")
     }
 
     /**
@@ -326,17 +328,17 @@ class MainActivityKeyFlowTest {
     fun down_from_the_last_row_wraps_and_the_hint_bar_never_takes_focus() {
         awaitHome()
 
-        // Home has five rows with a saved location; four Downs reach Settings.
-        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 4)
-        assertRowSelected("5 Settings")
+        // Home has three rows with a saved location; two Downs reach Radar.
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 2)
+        assertRowSelected("3 Radar")
 
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         assertRowSelected("1 Today")
 
         press(KeyEvent.KEYCODE_DPAD_UP)
-        assertRowSelected("5 Settings")
+        assertRowSelected("3 Radar")
 
-        listOf("Location", "Refresh", "Locations").forEach { label ->
+        listOf("Location", "Refresh", "More").forEach { label ->
             composeRule.onAllNodes(hasText(label) and isFocused()).assertCountEquals(0)
         }
     }
@@ -395,13 +397,15 @@ class MainActivityKeyFlowTest {
         awaitHome()
 
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
 
         await("1 Wollongong, New South Wales · Active")
     }
 
     /**
      * `*` pushes a screen per event, so a four-event hold would stack four
-     * Locations screens. One Back is the probe: it lands on Home only if exactly one
+     * HomeMore screens. One Back is the probe: it lands on Home only if exactly one
      * was pushed. This is the stack-depth version of "acts once", and unlike the
      * counter above it proves the *navigation* did not multiply.
      */
@@ -410,7 +414,7 @@ class MainActivityKeyFlowTest {
         awaitHome()
 
         composeRule.activity.holdKey(KeyEvent.KEYCODE_STAR)
-        await("1 Wollongong, New South Wales · Active")
+        await("1 Locations")
 
         back()
         assertOnHome()
@@ -540,14 +544,14 @@ class MainActivityKeyFlowTest {
      * reliable, so a test written against it would be flaky rather than strict.
      */
     @Test
-    fun repeated_direction_keys_walk_the_list_to_row_four() {
+    fun repeated_direction_keys_walk_the_list_to_row_three() {
         awaitHome()
 
-        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 3)
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 2)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        // Row 4 is Locations, reached only if all three moves landed.
-        await("1 Wollongong, New South Wales · Active")
+        // Row 3 is Radar, reached only if both moves landed.
+        await("No radar frames")
     }
 
     // ------------------------------------------------------- global consumption
@@ -583,7 +587,7 @@ class MainActivityKeyFlowTest {
         assertEquals("Call at the root must refresh", 1, settledRefreshCount())
 
         assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
-        await("1 Wollongong, New South Wales · Active")
+        await("1 Locations")
         press(KeyEvent.KEYCODE_BACK)
         awaitHome()
 
@@ -612,7 +616,7 @@ class MainActivityKeyFlowTest {
         assertRowSelected("1 Today")
 
         press(KeyEvent.KEYCODE_DPAD_UP)
-        assertRowSelected("5 Settings")
+        assertRowSelected("3 Radar")
 
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         assertRowSelected("1 Today")
@@ -678,6 +682,8 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_locations() {
         awaitHome()
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong, New South Wales · Active")
 
         assertGlobalKeysConsumedOn("Locations")
@@ -687,6 +693,8 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_locations_more() {
         awaitHome()
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong, New South Wales · Active")
         press(KeyEvent.KEYCODE_STAR)
         await("1 Set as active")
@@ -703,6 +711,8 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_add_location_with_the_field_focused() {
         awaitHome()
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong, New South Wales · Active")
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_DPAD_CENTER)

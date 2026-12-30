@@ -125,7 +125,9 @@ class FocusMemoryFlowTest {
     }
 
     private fun openSettings() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await(settingsFirstRow, substring = true)
     }
 
@@ -180,21 +182,21 @@ class FocusMemoryFlowTest {
     // ---------------------------------------------------------------- finite
 
     /**
-     * Home is left with Settings highlighted, Settings is opened with OK, and Back
+     * Home is left with Radar highlighted, Radar is opened with OK, and Back
      * returns Home to that same row rather than the first one.
      */
     @Test
     fun home_restores_the_row_it_was_left_on() {
-        down(4)
-        assertRowSelected("5 Settings")
+        down(2)
+        assertRowSelected("3 Radar")
 
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await(settingsFirstRow, substring = true)
+        await("No radar frames")
 
         back()
         await(homeFirstRow)
 
-        assertRowSelected("5 Settings")
+        assertRowSelected("3 Radar")
     }
 
     /**
@@ -254,6 +256,8 @@ class FocusMemoryFlowTest {
         assertRowSelected("4 Clear tile cache")
 
         back()
+        await("2 Settings")
+        back()
         await(homeFirstRow)
         openSettings()
 
@@ -273,14 +277,16 @@ class FocusMemoryFlowTest {
     fun locations_restores_the_row_it_was_left_on() {
         runBlocking { locations.addCanberra() }
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
 
         down(1)
         assertRowSelected("2 Canberra, Australian Capital Territory")
 
         back()
-        await(homeFirstRow)
-        press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
 
         assertRowSelected("2 Canberra, Australian Capital Territory")

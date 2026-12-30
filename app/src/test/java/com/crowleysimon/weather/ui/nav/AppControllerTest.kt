@@ -15,11 +15,11 @@ class AppControllerTest {
     }
 
     @Test
-    fun home_star_pushes_locations() {
+    fun home_star_pushes_home_more() {
         val nav = Navigator()
         val controller = AppController(nav, cycleActiveLocation = { true })
         assertTrue(controller.handleKey(HardwareKey.Star))
-        assertEquals(Screen.Locations, nav.current)
+        assertEquals(Screen.HomeMore, nav.current)
     }
 
     @Test

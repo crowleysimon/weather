@@ -186,7 +186,9 @@ class RefreshEnqueueFlowTest {
      */
     @Test
     fun choosing_the_interval_reschedules_the_real_work() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("1 Refresh interval: 1 hour")
 
         press(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -205,7 +207,9 @@ class RefreshEnqueueFlowTest {
      */
     @Test
     fun scheduling_again_updates_the_one_work_in_place() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("1 Refresh interval: 1 hour")
         press(KeyEvent.KEYCODE_DPAD_RIGHT)
         val first = awaitUniqueRefreshWork("the 3 h schedule") {

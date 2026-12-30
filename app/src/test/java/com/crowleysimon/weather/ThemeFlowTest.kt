@@ -125,32 +125,30 @@ class ThemeFlowTest {
         return corners.first()
     }
 
-    /** The focused row's outermost stroke, or null while the border is not painted. */
+    /** The focused row's left accent rail, or null while the rail is not painted. */
     private fun borderColour(): Color? {
         val pixels = composeRule.onNodeWithText(homeFirstRow).captureToImage().toPixelMap()
         val fill = pixels[pixels.width / 2, pixels.height / 2]
-        return findBorderLine(pixels, fill)
+        return findLeftRail(pixels, fill)
     }
 
-    /** Waits for the animated border to settle on [expected] and returns it. */
+    /** Waits for the animated left rail to settle on [expected] and returns it. */
     private fun awaitBorder(expected: Color): Color {
         composeRule.waitUntil(
-            conditionDescription = "the focused row's border must paint $expected",
+            conditionDescription = "the focused row's left rail must paint $expected",
             timeoutMillis = 10_000,
         ) { borderColour() == expected }
         return borderColour()!!
     }
 
     /**
-     * The row's outermost stroke, if it has one: a horizontal line — uniform across
-     * the central half of the width — whose colour is not the row's own fill. The
-     * capture's bounds are the row's border box, so a 2 dp stroke at the edge shows
-     * up in one of the first rows; a border that is not painted (or not settled)
-     * returns null. Same detector as `FocusAppearanceFlowTest`.
+     * The v2 Flush Tonal Rail focus indicator: a vertical 3 dp accent rail along the
+     * left edge, uniform across the central half of the row's height, whose colour is
+     * distinct from the row's own fill. Same detector as `FocusAppearanceFlowTest`.
      */
-    private fun findBorderLine(pixels: PixelMap, fill: Color): Color? {
-        for (y in 0 until minOf(12, pixels.height)) {
-            val colours = ((pixels.width / 4) until (pixels.width * 3 / 4)).map { x -> pixels[x, y] }
+    private fun findLeftRail(pixels: PixelMap, fill: Color): Color? {
+        for (x in 0 until minOf(12, pixels.width)) {
+            val colours = ((pixels.height / 4) until (pixels.height * 3 / 4)).map { y -> pixels[x, y] }
             val first = colours.first()
             if (first != fill && colours.all { it == first }) return first
         }

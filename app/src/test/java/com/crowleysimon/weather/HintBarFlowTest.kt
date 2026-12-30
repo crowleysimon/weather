@@ -139,6 +139,8 @@ class HintBarFlowTest {
     @Test
     fun the_more_hint_opens_the_same_screen_the_star_key_does() {
         composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
 
         composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
@@ -164,15 +166,21 @@ class HintBarFlowTest {
     @Test
     fun the_key_still_works_after_a_hint_was_tapped() {
         composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
         composeRule.onNodeWithText("More").performClick()
         await("1 Set as active")
         back()
         await("1 Wollongong", substring = true)
         back()
+        await("1 Locations")
+        back()
         await("1 Today")
 
         composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
 
         assertTrue(
             "the * key must survive a tap-driven round trip",
@@ -219,6 +227,8 @@ class HintBarFlowTest {
     fun tapping_a_location_row_activates_it_like_ok_does() {
         val canberraId = runBlocking { locations.addCanberra() }
         composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
         await("2 Canberra, Australian Capital Territory")
 
         composeRule.onNodeWithText("2 Canberra, Australian Capital Territory").performClick()
@@ -238,7 +248,9 @@ class HintBarFlowTest {
      */
     @Test
     fun tapping_a_settings_action_row_opens_it() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_5)
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_2)
         await("1 Refresh interval:", substring = true)
         composeRule.onNodeWithText("5 About").assertIsDisplayed()
 
@@ -258,7 +270,9 @@ class HintBarFlowTest {
      */
     @Test
     fun tapping_the_settings_change_hint_steps_the_value_forward_once() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_5)
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_2)
         await("1 Refresh interval: 1 hour")
 
         composeRule.onNodeWithText("Change").performClick()

@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
 import com.crowleysimon.weather.data.ForecastRepository
@@ -81,7 +82,7 @@ class HomeColdStartFlowTest {
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("9.7°").assertIsDisplayed()
+            composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
             composeRule.onAllNodesWithText("No saved location").assertCountEquals(0)
         }
     }

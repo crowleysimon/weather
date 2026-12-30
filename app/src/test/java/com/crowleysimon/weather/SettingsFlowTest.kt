@@ -116,7 +116,9 @@ class SettingsFlowTest {
      * already reads a persisted value other than the default.
      */
     private fun openSettings() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("Refresh interval:", substring = true)
     }
 
@@ -425,16 +427,20 @@ class SettingsFlowTest {
             scheduler.scheduledHours.last(),
         )
         back()
+        await("2 Settings")
+        back()
         await(homeFirstRow)
     }
 
     // --------------------------------------------------------------- navigation
 
-    /** Settings opens from Home's numbered list and Back returns there. */
+    /** Settings opens from HomeMore and Back returns through HomeMore to Home. */
     @Test
     fun back_from_settings_returns_home() {
         openSettings()
 
+        back()
+        await("2 Settings")
         back()
 
         await(homeFirstRow)

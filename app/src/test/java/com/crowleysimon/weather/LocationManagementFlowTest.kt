@@ -138,6 +138,8 @@ class LocationManagementFlowTest {
 
     private fun openLocations() {
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         // Matched on a prefix: which row carries the "Active" marker depends on what
         // the test has already selected, and the first row is there either way.
         await("1 Wollongong, New South Wales", substring = true)
@@ -203,6 +205,8 @@ class LocationManagementFlowTest {
         await(canberraActive)
         assertEquals(canberraId, activeId())
         back()
+        await("1 Locations")
+        back()
         await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
         assertTrue("Home must leave the old location behind", !matches("9.7°"))
@@ -215,6 +219,8 @@ class LocationManagementFlowTest {
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         await(canberraActive)
 
+        back()
+        await("1 Locations")
         back()
         await(homeFirstRow)
         openLocations()
@@ -289,6 +295,8 @@ class LocationManagementFlowTest {
 
         back()
         await(wollongongActive)
+        back()
+        await("1 Locations")
         back()
         await(homeFirstRow)
     }
@@ -377,6 +385,8 @@ class LocationManagementFlowTest {
         composeRule.onNodeWithText("Richmond, New South Wales").assertIsDisplayed()
 
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Richmond, New South Wales · Active")
         composeRule.onNodeWithText("1 Richmond, New South Wales · Active").assertIsDisplayed()
         composeRule.onNodeWithText("2 Richmond, Tasmania").assertIsDisplayed()
@@ -446,6 +456,8 @@ class LocationManagementFlowTest {
         awaitActiveId(null)
         assertNull("the stale selection must be cleared", activeId())
         back()
+        await("1 Locations")
+        back()
         await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
     }
@@ -465,6 +477,8 @@ class LocationManagementFlowTest {
         composeRule.onNodeWithText("Delete").performClick()
 
         await("No saved locations")
+        back()
+        await("1 Locations")
         back()
         await("No saved location")
         composeRule.onNodeWithText("Press OK to add one").assertIsDisplayed()
@@ -510,6 +524,8 @@ class LocationManagementFlowTest {
     fun the_no_locations_state_renders_the_message_and_the_selected_add_row() {
         removeAllLocations()
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("No saved locations")
 
         composeRule.onNodeWithText("No saved locations").assertIsDisplayed()
@@ -526,6 +542,8 @@ class LocationManagementFlowTest {
     fun ok_on_the_only_add_row_opens_add_location_with_no_saved_locations() {
         removeAllLocations()
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("No saved locations")
         assertRowSelected("Add location")
 

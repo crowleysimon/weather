@@ -3,8 +3,9 @@ package com.crowleysimon.weather
 import android.view.KeyEvent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -99,7 +100,7 @@ class MainActivityFlowTest {
             composeRule.onAllNodesWithText("9.7°").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Wollongong, New South Wales").assertIsDisplayed()
-        composeRule.onNodeWithText("9.7°").assertIsDisplayed()
+        composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Overcast").assertIsDisplayed()
         composeRule.onNodeWithText("1 Today").assertIsDisplayed()
     }

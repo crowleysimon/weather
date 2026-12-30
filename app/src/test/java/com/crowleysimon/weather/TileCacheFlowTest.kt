@@ -100,7 +100,9 @@ class TileCacheFlowTest {
 
     @Test
     fun clearing_the_tile_cache_from_settings_empties_the_real_disk_cache() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("1 Refresh interval: 1 hour")
         repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
         await("4 Clear tile cache")

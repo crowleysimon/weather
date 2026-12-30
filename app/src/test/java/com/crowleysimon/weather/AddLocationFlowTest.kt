@@ -188,6 +188,8 @@ class AddLocationFlowTest {
     private fun openAddLocationFromLocations(firstRow: String, savedRows: Int) {
         await("1 Today")
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await(firstRow)
         repeat(savedRows) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
         press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -236,6 +238,8 @@ class AddLocationFlowTest {
         await("No saved location")
 
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("No saved locations")
     }
 

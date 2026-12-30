@@ -2,6 +2,7 @@ package com.crowleysimon.weather.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import com.crowleysimon.family.ui.theme.FamilyAccent
 import com.crowleysimon.family.ui.theme.familyDarkColorScheme
 import com.crowleysimon.family.ui.theme.familyLightColorScheme
 import com.crowleysimon.weather.data.WeatherFamily
@@ -159,6 +160,22 @@ internal fun applyWeatherRoles(
         secondaryContainer = accents.secondaryContainer,
         onSecondaryContainer = accents.onSecondaryContainer,
         surfaceTint = accents.surfaceTint,
+    )
+}
+
+internal fun weatherFamilyAccent(family: WeatherFamily?): FamilyAccent {
+    if (family == null) return WeatherAccent
+    val light = accentsFor(family, darkTheme = false)
+    val dark = accentsFor(family, darkTheme = true)
+    return FamilyAccent(
+        lightPrimary = light.primary,
+        lightOnPrimary = light.onPrimary,
+        lightPrimaryContainer = light.primaryContainer,
+        lightOnPrimaryContainer = light.onPrimaryContainer,
+        darkPrimary = dark.primary,
+        darkOnPrimary = dark.onPrimary,
+        darkPrimaryContainer = dark.primaryContainer,
+        darkOnPrimaryContainer = dark.onPrimaryContainer,
     )
 }
 

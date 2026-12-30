@@ -49,6 +49,7 @@ class Navigator {
     private fun screenBundle(screen: Screen): Bundle = Bundle().apply {
         when (screen) {
             Screen.Home -> putString(KEY_TYPE, TYPE_HOME)
+            Screen.HomeMore -> putString(KEY_TYPE, TYPE_HOME_MORE)
             Screen.Today -> putString(KEY_TYPE, TYPE_TODAY)
             Screen.Week -> putString(KEY_TYPE, TYPE_WEEK)
             Screen.Radar -> putString(KEY_TYPE, TYPE_RADAR)
@@ -70,6 +71,7 @@ class Navigator {
 
     private fun Bundle.toScreen(): Screen? = when (getString(KEY_TYPE)) {
         TYPE_HOME -> Screen.Home
+        TYPE_HOME_MORE -> Screen.HomeMore
         TYPE_TODAY -> Screen.Today
         TYPE_WEEK -> Screen.Week
         TYPE_RADAR -> Screen.Radar
@@ -88,6 +90,7 @@ class Navigator {
         const val KEY_TYPE = "type"
         const val KEY_ID = "id"
         const val TYPE_HOME = "home"
+        const val TYPE_HOME_MORE = "home_more"
         const val TYPE_TODAY = "today"
         const val TYPE_WEEK = "week"
         const val TYPE_RADAR = "radar"

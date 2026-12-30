@@ -40,7 +40,7 @@ class AppController(
         return when (val screen = navigator.current) {
             Screen.Home -> when (key) {
                 HardwareKey.Star -> {
-                    navigator.push(Screen.Locations)
+                    navigator.push(Screen.HomeMore)
                     true
                 }
 

@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.data.ForecastDao
 import com.crowleysimon.weather.data.ForecastRepository
@@ -148,9 +150,13 @@ class ForecastNetworkFlowTest {
         await("8.7°")
 
         // apparent 5.6, humidity 80, wind 13.7 kph at 103° — all from the fixture.
-        composeRule.onNodeWithText("Feels like 5.6°").assertIsDisplayed()
-        composeRule.onNodeWithText("Humidity 80%").assertIsDisplayed()
-        composeRule.onNodeWithText("Wind 14 km/h · ESE").assertIsDisplayed()
+        composeRule.onNodeWithTag("weather-metrics-bar").assertIsDisplayed()
+        composeRule.onNodeWithText("Feels").assertIsDisplayed()
+        composeRule.onNodeWithText("5.6°").assertIsDisplayed()
+        composeRule.onNodeWithText("Humid").assertIsDisplayed()
+        composeRule.onNodeWithText("80%").assertIsDisplayed()
+        composeRule.onNodeWithText("Wind").assertIsDisplayed()
+        composeRule.onNodeWithText("14 km/h").assertIsDisplayed()
     }
 
     @Test
@@ -188,7 +194,7 @@ class ForecastNetworkFlowTest {
         await(failedBanner, substring = true)
         assertTrue("the failure banner must be visible", matches(failedBanner, substring = true))
         // A failed refresh must not blank the app: the last good reading stays.
-        composeRule.onNodeWithText("9.7°").assertIsDisplayed()
+        composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
         assertEquals(9.7, storedTemperature()!!, 0.001)
     }
 
@@ -247,7 +253,7 @@ class ForecastNetworkFlowTest {
             matches("Updating…", substring = true),
         )
         // The response is still held: the last good reading has to stay put.
-        composeRule.onNodeWithText("9.7°").assertIsDisplayed()
+        composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
 
         gate.countDown()
         server.requestGate = null
@@ -295,14 +301,15 @@ class ForecastNetworkFlowTest {
     }
 
     /**
-     * N07. The live seed's daily rows carry 29% today and 80% across the next
-     * three days; the running screen must render both lines from what Room holds,
-     * not just the unit-level projection.
+     * N07. The live seed's daily rows carry 29% today; the running screen renders
+     * the Rain metric cell and the 4-hour strip from what Room holds.
      */
     @Test
     fun home_renders_the_seeded_rain_chances() {
-        await("Rain today 29%")
-        composeRule.onNodeWithText("Rain today 29%").assertIsDisplayed()
-        composeRule.onNodeWithText("Rain next 3 days 80%").assertIsDisplayed()
+        await("29%")
+        composeRule.onNodeWithTag("weather-metrics-bar").assertIsDisplayed()
+        composeRule.onNodeWithText("Rain").assertIsDisplayed()
+        composeRule.onNodeWithText("29%").assertIsDisplayed()
+        composeRule.onNodeWithTag("weather-hourly-strip").assertIsDisplayed()
     }
 }

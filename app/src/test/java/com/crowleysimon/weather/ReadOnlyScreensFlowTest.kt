@@ -343,7 +343,9 @@ class ReadOnlyScreensFlowTest {
      */
     @Test
     fun settings_renders_all_six_rows_with_labels_and_defaults() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("1 Refresh interval: 1 hour")
 
         composeRule.onNodeWithText("1 Refresh interval: 1 hour").assertIsDisplayed()
@@ -363,6 +365,8 @@ class ReadOnlyScreensFlowTest {
 
         back()
         await("Refresh interval:", substring = true)
+        back()
+        await("2 Settings")
         back()
         await(homeFirstRow)
     }
@@ -413,7 +417,9 @@ class ReadOnlyScreensFlowTest {
     }
 
     private fun openAbout() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("Refresh interval:", substring = true)
         down(4)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -509,11 +515,15 @@ class ReadOnlyScreensFlowTest {
         press(KeyEvent.KEYCODE_BACK)
         await("Refresh interval:", substring = true)
         press(KeyEvent.KEYCODE_BACK)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_BACK)
         await(homeFirstRow)
     }
 
     private fun openLicences() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("Refresh interval:", substring = true)
         down(5)
         press(KeyEvent.KEYCODE_DPAD_CENTER)

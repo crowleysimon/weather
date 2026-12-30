@@ -25,6 +25,7 @@ import com.crowleysimon.weather.ui.nav.Screen
 import com.crowleysimon.weather.ui.nav.saveKey
 import com.crowleysimon.weather.ui.screens.addlocation.AddLocationScreen
 import com.crowleysimon.weather.ui.screens.about.AboutScreen
+import com.crowleysimon.weather.ui.screens.home.HomeMoreScreen
 import com.crowleysimon.weather.ui.screens.home.HomeScreen
 import com.crowleysimon.weather.ui.screens.licences.LicenceTextScreen
 import com.crowleysimon.weather.ui.screens.licences.LicencesScreen
@@ -69,6 +70,8 @@ fun WeatherRoot(navigator: Navigator, controller: AppController) {
             stateHolder.SaveableStateProvider(screen.saveKey()) {
                 when (screen) {
                     Screen.Home -> HomeScreen(navigator = navigator, controller = controller)
+
+                    Screen.HomeMore -> HomeMoreScreen(navigator = navigator)
 
                     Screen.Today -> TodayScreen(onClose = { navigator.pop() })
 

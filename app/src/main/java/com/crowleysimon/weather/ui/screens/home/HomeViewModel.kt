@@ -40,6 +40,8 @@ data class HomeUiState(
     val current: CurrentEntity? = null,
     /** First remaining hour today with a >=30% chance of rain, when there is one. */
     val nextRainHour: HourlyEntity? = null,
+    /** Next up-to-4 upcoming hours rendered in the inline hero strip. */
+    val hourlyStrip: List<HourlyEntity> = emptyList(),
     /** Highest rain chance for the location's current local day; null without a row. */
     val rainTodayPct: Int? = null,
     /** Highest daily rain chance across tomorrow..day+3; null without those rows. */
@@ -65,6 +67,7 @@ class HomeViewModel @Inject constructor(
         val location: LocationEntity?,
         val current: CurrentEntity?,
         val nextRainHour: HourlyEntity?,
+        val hourlyStrip: List<HourlyEntity>,
         val daily: List<DailyEntity>,
         val forecastLoaded: Boolean,
     )
@@ -72,7 +75,7 @@ class HomeViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val data: Flow<LocationsData> = activeLocation.flatMapLatest { location ->
         if (location == null) {
-            flowOf(LocationsData(null, null, null, emptyList(), forecastLoaded = true))
+            flowOf(LocationsData(null, null, null, emptyList(), emptyList(), forecastLoaded = true))
         } else {
             combine(
                 forecasts.observeCurrent(location.id),
@@ -83,13 +86,14 @@ class HomeViewModel @Inject constructor(
                     location = location,
                     current = current,
                     nextRainHour = hours.firstOrNull { it.precipProbabilityPct >= RAIN_CHANCE_THRESHOLD },
+                    hourlyStrip = hours.take(4),
                     daily = daily,
                     forecastLoaded = true,
                 )
             }.onStart {
                 // The menu only needs the location. Publish that first so Home's
                 // navigation rows are not held behind the three forecast reads.
-                emit(LocationsData(location, null, null, emptyList(), forecastLoaded = false))
+                emit(LocationsData(location, null, null, emptyList(), emptyList(), forecastLoaded = false))
             }
         }
     }
@@ -117,6 +121,7 @@ class HomeViewModel @Inject constructor(
             location = locData.location,
             current = locData.current,
             nextRainHour = locData.nextRainHour,
+            hourlyStrip = locData.hourlyStrip,
             rainTodayPct = rain?.todayPct,
             rainNext3DaysPct = rain?.next3DaysPct,
             updatedMinutes = if (locData.current == null) {

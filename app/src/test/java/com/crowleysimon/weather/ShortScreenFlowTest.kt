@@ -259,6 +259,8 @@ class ShortScreenFlowTest {
     @Test
     fun locations_keeps_its_hint_bar_pinned_and_visible_at_the_target_size() {
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
 
         assertPinnedAndVisible("More")
@@ -267,6 +269,8 @@ class ShortScreenFlowTest {
     @Test
     fun the_more_screen_hides_its_hint_bar_at_the_target_size() {
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
         press(KeyEvent.KEYCODE_STAR)
         await("1 Set as active")
@@ -277,6 +281,8 @@ class ShortScreenFlowTest {
     @Test
     fun add_location_keeps_its_hint_bar_pinned_and_visible_at_the_target_size() {
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
         down(1)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -402,7 +408,9 @@ class ShortScreenFlowTest {
     }
 
     private fun openSettings() {
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_STAR)
+        await("2 Settings")
+        press(KeyEvent.KEYCODE_2)
         await("Refresh interval:", substring = true)
     }
 }
