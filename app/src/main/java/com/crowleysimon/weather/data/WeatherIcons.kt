@@ -8,7 +8,9 @@ import com.crowleysimon.weather.R
  * (Open-Meteo's `is_day`); conditions drawn without a sun use one icon at any hour.
  */
 object WeatherIcons {
-    fun iconRes(code: Int, isDay: Boolean): Int = when (code) {
+    fun iconRes(code: Int, isDay: Boolean?): Int = when {
+        isDay == null -> R.drawable.ic_weather_not_available
+        else -> when (code) {
         0 -> dayNight(isDay, R.drawable.ic_weather_clear_day, R.drawable.ic_weather_clear_night)
         1 -> dayNight(
             isDay,
@@ -43,6 +45,7 @@ object WeatherIcons {
         )
         96, 99 -> R.drawable.ic_weather_thunderstorms_hail
         else -> R.drawable.ic_weather_not_available
+    }
     }
 
     private fun dayNight(isDay: Boolean, day: Int, night: Int): Int = if (isDay) day else night

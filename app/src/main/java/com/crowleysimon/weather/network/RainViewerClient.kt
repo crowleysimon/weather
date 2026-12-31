@@ -47,13 +47,38 @@ class RainViewerClient @Inject constructor(
             .url("https://api.rainviewer.com/public/weather-maps.json")
             .header("Accept", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("RainViewer HTTP ${response.code}")
-            val body = json.decodeFromString<WeatherMapsResponse>(response.body.string())
-            RadarMaps(
-                host = body.host,
-                pastFrames = body.radar.past.map { RadarFrame(timeSec = it.time, path = it.path) },
-            )
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw NetworkRequestException(
+                    "RainViewer HTTP ${response.code}",
+                    retryable = isRetryableHttp(response.code),
+                )
+                val body = json.decodeLimitedResponse(
+                    WeatherMapsResponse.serializer(),
+                    response.body,
+                    MAX_RESPONSE_BYTES,
+                )
+                require(body.radar.past.size <= MAX_RADAR_FRAMES) { "Too many radar frames" }
+                RadarMaps(
+                    host = body.host,
+                    pastFrames = body.radar.past.map { RadarFrame(timeSec = it.time, path = it.path) },
+                )
+            }
+        } catch (e: NetworkRequestException) {
+            throw e
+        } catch (payloadFailure: Exception) {
+            if (payloadFailure.hasPayloadTooLargeCause()) {
+                throw NetworkRequestException("Oversized radar response", false, payloadFailure)
+            }
+            if (payloadFailure is IOException) {
+                throw NetworkRequestException("RainViewer transport failure", retryable = true, cause = payloadFailure)
+            }
+            throw payloadFailure
         }
+    }
+
+    companion object {
+        internal const val MAX_RESPONSE_BYTES = 1024L * 1024
+        internal const val MAX_RADAR_FRAMES = 24
     }
 }

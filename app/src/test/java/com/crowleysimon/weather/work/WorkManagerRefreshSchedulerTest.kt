@@ -2,7 +2,9 @@ package com.crowleysimon.weather.work
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.BackoffPolicy
 import androidx.work.Configuration
+import androidx.work.NetworkType
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -38,6 +40,7 @@ class WorkManagerRefreshSchedulerTest {
 
         assertEquals(1, workInfos.size)
         assertEquals(3 * 60 * 60 * 1000L, workInfos[0].periodicityInfo?.repeatIntervalMillis)
+        assertEquals(NetworkType.CONNECTED, workInfos[0].constraints.requiredNetworkType)
     }
 
     @Test

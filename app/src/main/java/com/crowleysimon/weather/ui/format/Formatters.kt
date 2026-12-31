@@ -51,6 +51,18 @@ object Formatters {
         return stringResource(R.string.format_millimetres, mm)
     }
 
+    @Composable
+    fun percent(value: Number?): String = value?.let {
+        stringResource(R.string.format_percent_value, it.toInt())
+    } ?: stringResource(R.string.format_value_missing)
+
+    @Composable
+    fun percentText(value: Number?): String = if (value == null) {
+        stringResource(R.string.format_value_missing)
+    } else {
+        "$value%"
+    }
+
     fun compassRes(deg: Int): Int {
         val normalised = ((deg % 360) + 360) % 360
         val index = (normalised / 22.5).roundToInt() % 16

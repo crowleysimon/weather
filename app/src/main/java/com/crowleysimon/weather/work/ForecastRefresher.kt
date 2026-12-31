@@ -5,20 +5,30 @@ import com.crowleysimon.weather.data.LocationEntity
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.di.IoDispatcher
 import com.crowleysimon.weather.network.ForecastSource
+import com.crowleysimon.weather.network.NetworkRequestException
 import com.crowleysimon.weather.status.WeatherStatusPublisher
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Shared refresh path: WorkManager, the Call key, and manual refreshes all use this. */
-interface ForecastRefresher {
-    /** Refreshes every active location; true only when all of them succeeded. */
-    suspend fun refreshAll(): Boolean
+/** The retry decision belongs to the refresh pipeline, not to a transport boolean. */
+enum class RefreshResult {
+    SUCCESS,
+    TRANSIENT_FAILURE,
+    PERMANENT_FAILURE,
+    ;
 
-    /** Refreshes one location; false when it is missing or the fetch failed. */
-    suspend fun refreshOne(locationId: String): Boolean
+    val succeeded: Boolean get() = this == SUCCESS
+}
+
+interface ForecastRefresher {
+    suspend fun refreshAll(): RefreshResult
+    suspend fun refreshOne(locationId: String): RefreshResult
 }
 
 @Singleton
@@ -57,35 +67,49 @@ class OpenMeteoRefresher : ForecastRefresher {
         this.statusPublisher = null
     }
 
-    override suspend fun refreshAll(): Boolean = withContext(io) {
-        var allSucceeded = true
-        // Sequential on purpose: ≤ 9 tiny payloads, and a burst is unkind to a
-        // slow radio (spec §8).
-        for (location in locations.allActive()) {
-            if (!refreshLocation(location)) allSucceeded = false
-        }
-        statusPublisher?.publishCurrent()
-        allSucceeded
-    }
+    /** All callers, including WorkManager and direct refresher users, share this order. */
+    private val refreshMutex = Mutex()
 
-    override suspend fun refreshOne(locationId: String): Boolean = withContext(io) {
-        val location = locations.get(locationId) ?: return@withContext false
-        val succeeded = refreshLocation(location)
-        if (succeeded) {
+    override suspend fun refreshAll(): RefreshResult = withContext(io) {
+        refreshMutex.withLock {
+            var result = RefreshResult.SUCCESS
+            for (location in locations.allActive()) {
+                result = result.merge(refreshLocation(location))
+            }
             statusPublisher?.publishCurrent()
+            result
         }
-        succeeded
     }
 
-    private suspend fun refreshLocation(location: LocationEntity): Boolean = try {
+    override suspend fun refreshOne(locationId: String): RefreshResult = withContext(io) {
+        refreshMutex.withLock {
+            val location = locations.get(locationId) ?: return@withLock RefreshResult.PERMANENT_FAILURE
+            val result = refreshLocation(location)
+            if (result.succeeded) statusPublisher?.publishCurrent()
+            result
+        }
+    }
+
+    private fun RefreshResult.merge(next: RefreshResult): RefreshResult = when {
+        this == RefreshResult.PERMANENT_FAILURE || next == RefreshResult.PERMANENT_FAILURE ->
+            RefreshResult.PERMANENT_FAILURE
+        this == RefreshResult.TRANSIENT_FAILURE || next == RefreshResult.TRANSIENT_FAILURE ->
+            RefreshResult.TRANSIENT_FAILURE
+        else -> RefreshResult.SUCCESS
+    }
+
+    private suspend fun refreshLocation(location: LocationEntity): RefreshResult = try {
         val payload = source.forecast(location.latitude, location.longitude, location.timezone)
         forecasts.save(location, payload)
-        true
+        RefreshResult.SUCCESS
     } catch (e: CancellationException) {
         throw e
+    } catch (e: NetworkRequestException) {
+        if (e.retryable) RefreshResult.TRANSIENT_FAILURE else RefreshResult.PERMANENT_FAILURE
+    } catch (_: IOException) {
+        RefreshResult.TRANSIENT_FAILURE
     } catch (_: Exception) {
-        // A refresh must degrade to "failed", never crash the caller: malformed
-        // payloads (short arrays) and transport errors alike land here.
-        false
+        // Schema, timezone and validation failures are permanent; cached rows remain intact.
+        RefreshResult.PERMANENT_FAILURE
     }
 }

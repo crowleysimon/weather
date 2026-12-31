@@ -67,6 +67,7 @@ object RadarRules {
         heightPx: Int,
         tilePx: Int = 256,
     ): List<TileCoord> {
+        if (z !in 0..30 || widthPx <= 0 || heightPx <= 0 || tilePx <= 0) return emptyList()
         val n = 1 shl z
         val (fx, fy) = fractionalTile(centerLat, centerLon, z)
         val halfW = widthPx / (2.0 * tilePx)
@@ -75,7 +76,13 @@ object RadarRules {
         val maxX = floor(fx + halfW).toInt()
         val minY = floor(fy - halfH).toInt().coerceIn(0, n - 1)
         val maxY = floor(fy + halfH).toInt().coerceIn(0, n - 1)
+        val columns = maxX.toLong() - minX + 1
+        val rows = maxY.toLong() - minY + 1
+        if (columns * rows > MAX_TILES_PER_FRAME) return emptyList()
         val tiles = mutableListOf<TileCoord>()
+        // Budget the complete grid before fetching either layer. Returning a
+        // truncated coordinate list here would make an oversized viewport look
+        // affordable and paint an incomplete radar frame.
         for (x in minX..maxX) {
             for (y in minY..maxY) {
                 tiles += TileCoord(z, Math.floorMod(x, n), y)
@@ -107,13 +114,27 @@ object RadarRules {
         tilesPerFrame: Int,
         osmTiles: Int,
         budget: Int = REQUEST_BUDGET,
+        decodedTileBytes: Long = 512L * 512 * 4,
+        residentBitmapBudgetBytes: Long = MAX_RESIDENT_BITMAP_BYTES,
     ): Int {
-        if (tilesPerFrame <= 0 || availableFrames <= 0) return 0
-        val fits = (budget - osmTiles) / tilesPerFrame
-        return fits.coerceIn(1, availableFrames)
+        if (availableFrames <= 0 || tilesPerFrame <= 0 || tilesPerFrame > MAX_TILES_PER_FRAME ||
+            osmTiles < 0 || osmTiles > MAX_TILES_PER_FRAME || budget < osmTiles ||
+            decodedTileBytes <= 0 || residentBitmapBudgetBytes <= 0
+        ) return 0
+        val osmBytes = osmTiles.toLong() * DEFAULT_MEMORY_TILE_BYTES
+        val perFrameBytes = tilesPerFrame.toLong() * decodedTileBytes
+        if (osmBytes > residentBitmapBudgetBytes || perFrameBytes > residentBitmapBudgetBytes) return 0
+        val requestFit = ((budget - osmTiles) / tilesPerFrame).coerceAtLeast(0)
+        val memoryFit = ((residentBitmapBudgetBytes - osmBytes) / perFrameBytes).coerceAtLeast(0)
+        return minOf(availableFrames, requestFit, memoryFit.toInt())
     }
 
+    const val MAX_TILES_PER_FRAME = 90
     const val REQUEST_BUDGET = 90
+    const val MAX_RESIDENT_BITMAP_BYTES = 24L * 1024 * 1024
+    /** The basemap decoder's actual 128 × 128 ARGB footprint. */
+    const val DEFAULT_MEMORY_TILE_BYTES = 128L * 128 * 4
+    const val MAX_DECODED_TILE_BYTES = 512L * 512 * 4
 
     /** Tile edge length the whole ladder is scaled against. */
     const val TILE_PX = 256

@@ -25,11 +25,11 @@ data class CurrentBlock(
     @SerialName("temperature_2m") val temperature2m: Double,
     @SerialName("apparent_temperature") val apparentTemperature: Double,
     @SerialName("relative_humidity_2m") val relativeHumidity2m: Int,
-    val precipitation: Double,
+    val precipitation: Double?,
     @SerialName("weather_code") val weatherCode: Int,
     @SerialName("wind_speed_10m") val windSpeed10m: Double,
     @SerialName("wind_direction_10m") val windDirection10m: Int,
-    @SerialName("is_day") val isDay: Int,
+    @SerialName("is_day") val isDay: Int?,
 )
 
 @Serializable
@@ -37,7 +37,7 @@ data class HourlyBlock(
     val time: List<String>,
     @SerialName("temperature_2m") val temperature2m: List<Double>,
     @SerialName("precipitation_probability") val precipitationProbability: List<Int?>,
-    val precipitation: List<Double>,
+    val precipitation: List<Double?>,
     @SerialName("weather_code") val weatherCode: List<Int?>,
     @SerialName("is_day") val isDay: List<Int?>,
 )
@@ -48,7 +48,7 @@ data class DailyBlock(
     @SerialName("weather_code") val weatherCode: List<Int?>,
     @SerialName("temperature_2m_max") val temperature2mMax: List<Double>,
     @SerialName("temperature_2m_min") val temperature2mMin: List<Double>,
-    @SerialName("precipitation_sum") val precipitationSum: List<Double>,
+    @SerialName("precipitation_sum") val precipitationSum: List<Double?>,
     @SerialName("precipitation_probability_max") val precipitationProbabilityMax: List<Int?>,
 )
 

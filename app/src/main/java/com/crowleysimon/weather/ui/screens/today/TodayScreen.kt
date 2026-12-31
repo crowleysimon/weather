@@ -91,5 +91,5 @@ private fun hourRow(hour: HourlyEntity, zone: ZoneId): String = stringResource(
     Formatters.hourLabel(hour.startEpochMs, zone),
     Formatters.temperature(hour.temperatureC),
     stringResource(WmoCodes.labelRes(hour.weatherCode)),
-    hour.precipProbabilityPct,
+    Formatters.percent(hour.precipProbabilityPct),
 )

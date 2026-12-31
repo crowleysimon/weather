@@ -81,9 +81,30 @@ class OpenMeteoClient @Inject constructor(
             .url(url)
             .header("Accept", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Open-Meteo HTTP ${response.code}")
-            return json.decodeFromString(serializer, response.body.string())
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw NetworkRequestException(
+                        "Open-Meteo HTTP ${response.code}",
+                        retryable = isRetryableHttp(response.code),
+                    )
+                }
+                return json.decodeLimitedResponse(serializer, response.body, MAX_RESPONSE_BYTES)
+            }
+        } catch (e: NetworkRequestException) {
+            throw e
+        } catch (payloadFailure: Exception) {
+            if (payloadFailure.hasPayloadTooLargeCause()) {
+                throw NetworkRequestException("Oversized Open-Meteo response", false, payloadFailure)
+            }
+            if (payloadFailure is IOException) {
+                throw NetworkRequestException("Open-Meteo transport failure", retryable = true, cause = payloadFailure)
+            }
+            throw payloadFailure
         }
+    }
+
+    companion object {
+        internal const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
     }
 }

@@ -4,6 +4,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One shared truth for "a refresh is running / the last one failed", observed by
@@ -14,17 +16,18 @@ import kotlinx.coroutines.flow.StateFlow
 class RefreshState @Inject constructor(
     private val refresher: ForecastRefresher,
 ) {
+    private val locationRefreshMutex = Mutex()
     private val refreshing = MutableStateFlow(false)
     private val failed = MutableStateFlow(false)
 
     val isRefreshing: StateFlow<Boolean> = refreshing
     val refreshFailed: StateFlow<Boolean> = failed
 
-    /** Runs a refresh unless one is already in flight; false when it failed. */
-    suspend fun refreshNow(): Boolean {
-        if (!refreshing.compareAndSet(false, true)) return !failed.value
-        return try {
-            val ok = refresher.refreshAll()
+    /** Waits behind active work and returns this refresh's outcome, never an existing one's. */
+    suspend fun refreshNow(): Boolean = locationRefreshMutex.withLock {
+        refreshing.value = true
+        try {
+            val ok = refresher.refreshAll().succeeded
             failed.value = !ok
             ok
         } finally {
@@ -37,10 +40,10 @@ class RefreshState @Inject constructor(
      * single-flight guard and shared flags, so Home's existing "Refreshing…" /
      * "Update failed" status covers it without any new UI.
      */
-    suspend fun refreshLocation(locationId: String): Boolean {
-        if (!refreshing.compareAndSet(false, true)) return !failed.value
-        return try {
-            val ok = refresher.refreshOne(locationId)
+    suspend fun refreshLocation(locationId: String): Boolean = locationRefreshMutex.withLock {
+        refreshing.value = true
+        try {
+            val ok = refresher.refreshOne(locationId).succeeded
             failed.value = !ok
             ok
         } finally {

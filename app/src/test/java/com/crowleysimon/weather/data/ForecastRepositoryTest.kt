@@ -17,7 +17,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +61,7 @@ class ForecastRepositoryTest {
             .setQueryExecutor { it.run() }
             .build()
         repository = ForecastRepository(database.forecastDao(), clock)
+        kotlinx.coroutines.runBlocking { database.locationDao().insert(location) }
     }
 
     @After
@@ -116,7 +119,7 @@ class ForecastRepositoryTest {
 
         val hourly = database.forecastDao().observeHourly(location.id, 0L).first()
         assertEquals(listOf(sydneyMidnightMs, sydney2000Ms), hourly.map { it.startEpochMs })
-        assertEquals(listOf(0, 0), hourly.map { it.precipProbabilityPct }) // null → 0
+        assertEquals(listOf(0, null), hourly.map { it.precipProbabilityPct }) // unknown stays unknown
         assertEquals(listOf(3, -1), hourly.map { it.weatherCode }) // null code → -1 (Unknown)
         assertEquals(listOf(false, true), hourly.map { it.isDay })
 
@@ -124,28 +127,73 @@ class ForecastRepositoryTest {
         assertEquals(listOf(sydneyMidnightMs, sydneyMidnightMs + 86_400_000L), daily.map { it.dateEpochMs })
         assertEquals(listOf(19.8, 12.8), daily.map { it.tempMaxC })
         assertEquals(listOf(8.2, 6.5), daily.map { it.tempMinC })
-        assertEquals(listOf(29, 0), daily.map { it.precipProbabilityMaxPct })
+        assertEquals(listOf(29, null), daily.map { it.precipProbabilityMaxPct })
     }
 
     @Test
-    fun save_tolerates_short_parallel_arrays() = runTest {
-        // A malformed payload must not throw: rows without a temperature are skipped.
+    fun save_rejects_short_parallel_arrays_without_touching_existing_snapshot() = runTest {
+        repository.save(location, payload())
+        val beforeCurrent = repository.observeCurrent(location.id).first()
+        val beforeHourly = database.forecastDao().observeHourly(location.id, 0L).first()
         val malformed = payload().copy(
-            hourly = HourlyBlock(
-                time = listOf("2026-09-21T20:00", "2026-09-21T21:00"),
-                temperature2m = listOf(9.7),
-                precipitationProbability = listOf(20),
-                precipitation = listOf(0.1),
-                weatherCode = listOf(51),
-                isDay = emptyList(),
+            hourly = payload().hourly!!.copy(temperature2m = listOf(9.7)),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { repository.save(location, malformed) }
+        }
+        assertEquals(beforeCurrent, repository.observeCurrent(location.id).first())
+        assertEquals(beforeHourly, database.forecastDao().observeHourly(location.id, 0L).first())
+    }
+
+    @Test
+    fun save_rejects_excess_and_missing_required_values() = runTest {
+        val h = payload().hourly!!
+        val oversized = payload().copy(hourly = h.copy(time = List(169) { "bad" }))
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { repository.save(location, oversized) }
+        }
+        assertNull(repository.observeCurrent(location.id).first())
+
+        val nullDay = payload().copy(
+            current = payload().current!!.copy(precipitation = null, isDay = null),
+            hourly = h.copy(precipitation = listOf(null, null), isDay = listOf(0, null)),
+            daily = payload().daily!!.copy(
+                precipitationSum = listOf(null, null), precipitationProbabilityMax = listOf(null, null),
             ),
         )
+        repository.save(location, nullDay)
+        val unknownCurrent = repository.observeCurrent(location.id).first()!!
+        assertNull(unknownCurrent.precipMm)
+        assertNull(unknownCurrent.isDay)
+        assertNull(database.forecastDao().observeHourly(location.id, 0L).first().last().precipMm)
+        assertNull(database.forecastDao().observeHourly(location.id, 0L).first().last().isDay)
+        assertNull(repository.observeDaily(location.id).first().last().precipMm)
+        assertNull(repository.observeDaily(location.id).first().last().precipProbabilityMaxPct)
+    }
 
-        repository.save(location, malformed)
+    @Test
+    fun save_replaces_stale_window_rows_and_allows_an_absent_daily_block() = runTest {
+        repository.save(location, payload())
+        val missingAndShorter = payload().copy(
+            hourly = payload().hourly!!.let { block ->
+                block.copy(
+                    time = block.time.take(1),
+                    temperature2m = block.temperature2m.take(1),
+                    precipitationProbability = block.precipitationProbability.take(1),
+                    precipitation = block.precipitation.take(1),
+                    weatherCode = block.weatherCode.take(1),
+                    isDay = block.isDay.take(1),
+                )
+            },
+            daily = null,
+        )
 
-        val hourly = database.forecastDao().observeHourly(location.id, 0L).first()
-        assertEquals(listOf(sydney2000Ms), hourly.map { it.startEpochMs })
-        assertEquals(listOf(true), hourly.map { it.isDay }) // missing is_day → day
+        repository.save(location, missingAndShorter)
+
+        assertEquals(listOf(sydneyMidnightMs),
+            database.forecastDao().observeHourly(location.id, 0L).first().map { it.startEpochMs })
+        assertTrue(repository.observeDaily(location.id).first().isEmpty())
+        assertEquals(9.7, repository.observeCurrent(location.id).first()!!.temperatureC, 0.001)
     }
 
     @Test
@@ -251,6 +299,7 @@ class ForecastRepositoryTest {
     }
 
     @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun hourly_window_rolls_over_at_local_midnight_while_collecting() = runTest {
         // 23:55 Sydney on the 21st
         val mutableClock = MutableClock().apply { now = Instant.parse("2026-09-21T13:55:00Z") }
@@ -287,8 +336,11 @@ class ForecastRepositoryTest {
     @Test
     fun hourly_mapping_uses_the_locations_zone() = runTest {
         val perthLocation = location.copy(id = "loc-2", timezone = "Australia/Perth")
+        database.locationDao().insert(perthLocation)
         repository.save(perthLocation, payload(zone = "Australia/Perth"))
+        val expectedMidnight = java.time.LocalDateTime.parse("2026-09-21T00:00")
+            .atZone(java.time.ZoneId.of("Australia/Perth")).toInstant().toEpochMilli()
         val hourly = database.forecastDao().observeHourly(perthLocation.id, 0L).first()
-        assertEquals(listOf(perthMidnightMs, perthMidnightMs + 20 * 3_600_000L), hourly.map { it.startEpochMs })
+        assertEquals(listOf(expectedMidnight, expectedMidnight + 20 * 3_600_000L), hourly.map { it.startEpochMs })
     }
 }

@@ -2,7 +2,6 @@ package com.crowleysimon.weather
 
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,7 +11,10 @@ import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.LocationsRobot
+import com.crowleysimon.weather.testing.robots.SettingsRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -69,8 +71,14 @@ class HintBarFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
+
+    private val home = HomeRobot(activityRobot)
+    private val locationsScreen = LocationsRobot(activityRobot)
+    private val settingsScreen = SettingsRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -91,20 +99,13 @@ class HintBarFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        await("1 Today")
+        home.awaitReady()
     }
 
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
         composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
+            .fetchSemanticsNodes()
+            .isNotEmpty()
 
     /**
      * The Call hint, tapped instead of pressed, must reach the same refresh the key
@@ -116,9 +117,9 @@ class HintBarFlowTest {
         composeRule.onNodeWithText("Refresh").assertIsDisplayed()
         val before = refresher.refreshAllCalls
 
-        composeRule.onNodeWithText("Refresh").performClick()
+        home.tapRefreshHint()
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls > before }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls > before }
         assertEquals(
             "the Refresh hint must reach the refresh path, calls ${refresher.refreshAllCalls}",
             before + 1,
@@ -138,20 +139,17 @@ class HintBarFlowTest {
      */
     @Test
     fun the_more_hint_opens_the_same_screen_the_star_key_does() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
-        await("1 Wollongong", substring = true)
+        activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
+        activityRobot.await("1 Wollongong", substring = true)
 
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("1 Set as active")
+        locationsScreen.openMore()
         composeRule.onNodeWithText("1 Set as active").assertIsDisplayed()
-        back()
-        await("1 Wollongong", substring = true)
+        activityRobot.back()
+        activityRobot.await("1 Wollongong", substring = true)
 
-        composeRule.onNodeWithText("More").performClick()
+        locationsScreen.tapMoreHint()
 
-        await("1 Set as active")
+        activityRobot.await("1 Set as active")
         composeRule.onNodeWithText("1 Set as active").assertIsDisplayed()
         // Delete is the reason More matters; reaching More has to reach it.
         composeRule.onNodeWithText("2 Delete").assertIsDisplayed()
@@ -165,26 +163,20 @@ class HintBarFlowTest {
      */
     @Test
     fun the_key_still_works_after_a_hint_was_tapped() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
-        await("1 Wollongong", substring = true)
-        composeRule.onNodeWithText("More").performClick()
-        await("1 Set as active")
-        back()
-        await("1 Wollongong", substring = true)
-        back()
-        await("1 Locations")
-        back()
-        await("1 Today")
+        activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
+        activityRobot.await("1 Wollongong", substring = true)
+        locationsScreen.tapMoreHint()
+        activityRobot.await("1 Set as active")
+        activityRobot.back()
+        activityRobot.await("1 Wollongong", substring = true)
+        activityRobot.back()
+        activityRobot.await("1 Today")
 
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
+        activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
 
         assertTrue(
             "the * key must survive a tap-driven round trip",
-            matches("1 Wollongong", substring = true),
+            textExists("1 Wollongong", substring = true),
         )
     }
 
@@ -205,18 +197,22 @@ class HintBarFlowTest {
         composeRule.onNodeWithText("1 Today").assertIsDisplayed()
 
         composeRule.onNodeWithText("1 Today").performClick()
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "a tap on Home's first row opens Today",
             timeoutMillis = 10_000,
-        ) { matches("Today") && !matches("1 Today") }
+        ) {
+            textExists("Today") && !textExists("1 Today")
+        }
 
-        back()
-        await("1 Today")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntil(
+        activityRobot.back()
+        activityRobot.await("1 Today")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER, settle = false)
+        activityRobot.waitUntil(
             conditionDescription = "OK on Home's first row opens the same Today screen",
             timeoutMillis = 10_000,
-        ) { matches("Today") && !matches("1 Today") }
+        ) {
+            textExists("Today") && !textExists("1 Today")
+        }
     }
 
     /**
@@ -226,17 +222,17 @@ class HintBarFlowTest {
     @Test
     fun tapping_a_location_row_activates_it_like_ok_does() {
         val canberraId = runBlocking { locations.addCanberra() }
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_1)
-        await("2 Canberra, Australian Capital Territory")
+        activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
+        activityRobot.await("2 Canberra, Australian Capital Territory")
 
         composeRule.onNodeWithText("2 Canberra, Australian Capital Territory").performClick()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "a tap on a location row activates it",
             timeoutMillis = 10_000,
-        ) { matches("2 Canberra, Australian Capital Territory · Active") }
+        ) {
+            textExists("2 Canberra, Australian Capital Territory · Active")
+        }
         composeRule.onNodeWithText("2 Canberra, Australian Capital Territory · Active").assertIsDisplayed()
         assertEquals(canberraId, runBlocking { settings.activeLocationId.first() })
     }
@@ -248,18 +244,17 @@ class HintBarFlowTest {
      */
     @Test
     fun tapping_a_settings_action_row_opens_it() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("2 Settings")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_2)
-        await("1 Refresh interval:", substring = true)
+        settingsScreen.openSettings()
         composeRule.onNodeWithText("5 About").assertIsDisplayed()
 
         composeRule.onNodeWithText("5 About").performClick()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "tapping the About row opens About",
             timeoutMillis = 10_000,
-        ) { matches("This app requests no phone permissions.") }
+        ) {
+            textExists("This app requests no phone permissions.")
+        }
         composeRule.onNodeWithText("This app requests no phone permissions.").assertIsDisplayed()
     }
 
@@ -270,23 +265,17 @@ class HintBarFlowTest {
      */
     @Test
     fun tapping_the_settings_change_hint_steps_the_value_forward_once() {
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        await("2 Settings")
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_2)
-        await("1 Refresh interval: 1 hour")
+        settingsScreen.openSettings()
+        activityRobot.await("1 Refresh interval: 1 hour")
 
         composeRule.onNodeWithText("Change").performClick()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the Change hint steps the interval to 3 hours",
             timeoutMillis = 10_000,
-        ) { matches("1 Refresh interval: 3 hours") }
+        ) {
+            textExists("1 Refresh interval: 3 hours")
+        }
         assertEquals(3, runBlocking { settings.refreshIntervalHours.first() })
-    }
-
-    /** One key press, then let the composition settle (see MainActivityKeyFlowTest). */
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
     }
 }

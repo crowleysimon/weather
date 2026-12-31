@@ -60,7 +60,7 @@ object WeatherStatusFormatter {
         rainChanceThreshold: Int = HomeViewModel.RAIN_CHANCE_THRESHOLD,
     ): WeatherStatusSnapshot {
         val nextRain = remainingHoursToday.firstOrNull {
-            it.precipProbabilityPct >= rainChanceThreshold
+            (it.precipProbabilityPct ?: 0) >= rainChanceThreshold
         }
         return format(
             temperatureC = current.temperatureC,

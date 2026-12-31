@@ -1,12 +1,7 @@
 package com.crowleysimon.weather
 
-import android.os.Looper
-import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.crowleysimon.weather.data.ForecastDao
 import com.crowleysimon.weather.data.ForecastRepository
@@ -17,8 +12,9 @@ import com.crowleysimon.weather.testing.SAMPLE_SEED_INSTANT
 import com.crowleysimon.weather.testing.TestOpenMeteo
 import com.crowleysimon.weather.testing.TestRefresher
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
 import com.crowleysimon.weather.testing.realForecastFixture
+import com.crowleysimon.weather.testing.robots.HomeRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -36,7 +32,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -61,8 +56,12 @@ class ForecastNetworkFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val activityRule = activityRobot.composeRule
+
+    private val home = HomeRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -98,7 +97,7 @@ class ForecastNetworkFlowTest {
             val id = locations.addSample()
             forecasts.saveSample(locations.get(id)!!)
         }
-        await("9.7°")
+        awaitText("9.7°")
     }
 
     @After
@@ -109,18 +108,15 @@ class ForecastNetworkFlowTest {
 
     // ---------------------------------------------------------------- helpers
 
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 15_000) { matches(text, substring) }
+    /** Network-backed Home reads retain the original fifteen-second bound. */
+    private fun awaitText(text: String, substring: Boolean = false) {
+        activityRobot.await(text, substring = substring, timeoutMillis = 15_000)
     }
 
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
+        activityRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
 
     private fun storedTemperature(): Double? = runBlocking {
         forecasts.observeCurrent(locations.allActive().single().id).first()?.temperatureC
@@ -132,13 +128,13 @@ class ForecastNetworkFlowTest {
     fun the_call_key_refreshes_through_the_real_client_and_home_renders_the_response() {
         server.enqueue(realForecastFixture())
 
-        press(KeyEvent.KEYCODE_CALL)
+        home.refresh()
 
         // The recorded payload says 8.7 °C; the seed said 9.7 °C. Only the real
         // client decoding a real body can move Home from one to the other.
-        await("8.7°")
+        awaitText("8.7°")
         assertEquals(8.7, storedTemperature()!!, 0.001)
-        composeRule.onNodeWithText("8.7°").assertIsDisplayed()
+        activityRule.onNodeWithText("8.7°").assertIsDisplayed()
     }
 
     /** Not just the temperature: every decoded field the Home block renders. */
@@ -146,25 +142,21 @@ class ForecastNetworkFlowTest {
     fun the_real_clients_decoding_reaches_every_field_home_shows() {
         server.enqueue(realForecastFixture())
 
-        press(KeyEvent.KEYCODE_CALL)
-        await("8.7°")
+        home.refresh()
+        awaitText("8.7°")
 
         // apparent 5.6, humidity 80, wind 13.7 kph at 103° — all from the fixture.
-        composeRule.onNodeWithTag("weather-metrics-bar").assertIsDisplayed()
-        composeRule.onNodeWithText("Feels").assertIsDisplayed()
-        composeRule.onNodeWithText("5.6°").assertIsDisplayed()
-        composeRule.onNodeWithText("Humid").assertIsDisplayed()
-        composeRule.onNodeWithText("80%").assertIsDisplayed()
-        composeRule.onNodeWithText("Wind").assertIsDisplayed()
-        composeRule.onNodeWithText("14 km/h").assertIsDisplayed()
+        activityRule.onNodeWithText("Feels like 5.6°").assertIsDisplayed()
+        activityRule.onNodeWithText("Humidity 80%").assertIsDisplayed()
+        activityRule.onNodeWithText("Wind 14 km/h · ESE").assertIsDisplayed()
     }
 
     @Test
     fun the_request_carries_the_documented_parameters_and_the_app_user_agent() {
         server.enqueue(realForecastFixture())
 
-        press(KeyEvent.KEYCODE_CALL)
-        await("8.7°")
+        home.refresh()
+        awaitText("8.7°")
 
         val request = server.requests.last { it.url.encodedPath == "/v1/forecast" }
         assertEquals("-34.42", request.url.queryParameter("latitude"))
@@ -188,29 +180,29 @@ class ForecastNetworkFlowTest {
     fun a_failed_refresh_surfaces_the_banner_and_keeps_the_last_good_reading() {
         server.enqueueError()
 
-        press(KeyEvent.KEYCODE_CALL)
+        home.refresh()
 
         // `ScreenHeader` prefixes the subtitle with two spaces, so match a substring.
-        await(failedBanner, substring = true)
-        assertTrue("the failure banner must be visible", matches(failedBanner, substring = true))
+        awaitText(failedBanner, substring = true)
+        assertTrue("the failure banner must be visible", textExists(failedBanner, substring = true))
         // A failed refresh must not blank the app: the last good reading stays.
-        composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
+        activityRule.onNodeWithText("9.7°").assertIsDisplayed()
         assertEquals(9.7, storedTemperature()!!, 0.001)
     }
 
     @Test
     fun a_retry_after_a_failure_recovers_and_clears_the_banner() {
         server.enqueueError()
-        press(KeyEvent.KEYCODE_CALL)
-        await(failedBanner, substring = true)
+        home.refresh()
+        awaitText(failedBanner, substring = true)
 
         server.enqueue(realForecastFixture())
-        press(KeyEvent.KEYCODE_CALL)
+        home.refresh()
 
-        await("8.7°")
+        awaitText("8.7°")
         assertTrue(
             "the failure banner must clear once a refresh succeeds",
-            !matches(failedBanner, substring = true),
+            !textExists(failedBanner, substring = true),
         )
         assertEquals(8.7, storedTemperature()!!, 0.001)
     }
@@ -219,14 +211,14 @@ class ForecastNetworkFlowTest {
     @Test
     fun a_refresh_with_no_locations_makes_no_request() {
         runBlocking { locations.delete(locations.allActive().single().id) }
-        await("No saved location")
+        awaitText("No saved location")
         val before = server.requests.size
 
-        press(KeyEvent.KEYCODE_CALL)
-        composeRule.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
+        home.refresh()
+        activityRobot.waitUntil(timeoutMillis = 5_000) { refresher.refreshAllCalls >= 1 }
 
         assertEquals("an empty graph must not call the API", before, server.requests.size)
-        assertTrue("and it must not show a failure", !matches(failedBanner, substring = true))
+        assertTrue("and it must not show a failure", !textExists(failedBanner, substring = true))
     }
 
     // ------------------------------------------------------------- live status
@@ -244,27 +236,25 @@ class ForecastNetworkFlowTest {
         val gate = CountDownLatch(1)
         server.requestGate = gate
 
-        press(KeyEvent.KEYCODE_CALL)
+        home.refresh()
 
         // `ScreenHeader` prefixes the subtitle with two spaces, so match a substring.
-        await("Updating…", substring = true)
+        awaitText("Updating…", substring = true)
         assertTrue(
             "an in-flight refresh must say so",
-            matches("Updating…", substring = true),
+            textExists("Updating…", substring = true),
         )
         // The response is still held: the last good reading has to stay put.
-        composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
+        activityRule.onNodeWithText("9.7°").assertIsDisplayed()
 
         gate.countDown()
         server.requestGate = null
 
-        await("8.7°")
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            !matches("Updating…", substring = true)
-        }
+        awaitText("8.7°")
+        home.awaitUpdatingStatusCleared()
         assertTrue(
             "the in-flight status must clear once the response lands",
-            !matches("Updating…", substring = true),
+            !textExists("Updating…", substring = true),
         )
     }
 
@@ -281,35 +271,33 @@ class ForecastNetworkFlowTest {
         val location = runBlocking { locations.allActive().single() }
 
         runBlocking { forecastDao.deleteForecastFor(location.id) }
-        await(neverUpdated, substring = true)
-        assertTrue("no reading must read as never updated", matches(neverUpdated, substring = true))
+        awaitText(neverUpdated, substring = true)
+        assertTrue("no reading must read as never updated", textExists(neverUpdated, substring = true))
 
         clock.set(SAMPLE_SEED_INSTANT)
         runBlocking { forecasts.saveSample(location, clock) }
         clock.set(SAMPLE_SEED_INSTANT.plus(Duration.ofMinutes(5)))
         // The age is re-derived from the graph clock by Home's 30 s ticker: 31 s of
         // main-looper time crosses the interval without touching the wall clock.
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
-        composeRule.waitForIdle()
+        home.advanceAgeTickerPastOneInterval()
 
-        await("Updated 5 min ago", substring = true)
-        composeRule.onNodeWithText("Updated 5 min ago", substring = true).assertIsDisplayed()
+        awaitText("Updated 5 min ago", substring = true)
+        activityRule.onNodeWithText("Updated 5 min ago", substring = true).assertIsDisplayed()
         assertTrue(
             "the age line must replace the never-updated state once a reading exists",
-            !matches(neverUpdated, substring = true),
+            !textExists(neverUpdated, substring = true),
         )
     }
 
     /**
-     * N07. The live seed's daily rows carry 29% today; the running screen renders
-     * the Rain metric cell and the 4-hour strip from what Room holds.
+     * N07. The live seed's daily rows carry 29% today and 80% across the next
+     * three days; the running screen must render both lines from what Room holds,
+     * not just the unit-level projection.
      */
     @Test
     fun home_renders_the_seeded_rain_chances() {
-        await("29%")
-        composeRule.onNodeWithTag("weather-metrics-bar").assertIsDisplayed()
-        composeRule.onNodeWithText("Rain").assertIsDisplayed()
-        composeRule.onNodeWithText("29%").assertIsDisplayed()
-        composeRule.onNodeWithTag("weather-hourly-strip").assertIsDisplayed()
+        awaitText("Rain today 29%")
+        activityRule.onNodeWithText("Rain today 29%").assertIsDisplayed()
+        activityRule.onNodeWithText("Rain next 3 days 80%").assertIsDisplayed()
     }
 }

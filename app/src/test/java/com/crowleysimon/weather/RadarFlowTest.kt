@@ -1,13 +1,5 @@
 package com.crowleysimon.weather
 
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModelProvider
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.data.RadarRules
@@ -18,10 +10,12 @@ import com.crowleysimon.weather.testing.FakeTileSource
 import com.crowleysimon.weather.testing.TestRadarSource
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
-import com.crowleysimon.weather.testing.holdKey
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import com.crowleysimon.weather.testing.robots.RadarRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
-import com.crowleysimon.weather.ui.screens.radar.RadarViewModel
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -66,8 +60,12 @@ class RadarFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val activityRule = activityRobot.composeRule
+
+    private val radarScreen = RadarRobot(activityRobot)
 
     @Inject
     lateinit var locations: LocationRepository
@@ -108,52 +106,29 @@ class RadarFlowTest {
             ),
         )
         tiles.payload = TINY_PNG
-        await(homeFirstRow)
+        awaitText(homeFirstRow)
     }
 
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
+    private fun awaitText(text: String, substring: Boolean = false) {
+        activityRobot.await(text, substring = substring, timeoutMillis = 10_000)
     }
 
-    /**
-     * A bounded settle for a *negative* assertion — deliberately a fixed settle, not a
-     * condition-based poll.
-     *
-     * Cycling the active location is launched into the activity's scope and crosses
-     * Room and DataStore, both of which finish on their own background dispatchers; a
-     * single `waitForIdle` returns before the write has come back to the main looper,
-     * so "the location did not change" would pass even while a cycle was in flight.
-     * There is no predicate to poll: the assertion is that the change never happens.
-     * §13's Pitfall catalogue (Testing) permits exactly this — "negative assertions
-     * ('nothing was queued') have no condition to wait for; a short settle is
-     * acceptable there because they can only false-pass, not false-fail." §6's
-     * "Testing playbook" prohibition ("never a fixed settle. The prohibition is on
-     * sleeping a fixed interval and then asserting") is about a settle before a
-     * *positive* assertion, which is why this negative one is a deliberate, documented
-     * exception rather than an oversight. The bound is what makes the negative
-     * falsifiable (the mutation proof catches a cycling bug a single `waitForIdle`
-     * missed).
-     */
-    private fun settle() {
-        repeat(10) {
-            composeRule.waitForIdle()
-            Thread.sleep(5)
-        }
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
+        activityRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+
+    private fun timeTextCount(text: String): Int =
+        activityRule.onAllNodesWithText(text, substring = true)
+            .fetchSemanticsNodes()
+            .size
+
+    private fun currentFrameTime(): String = SEEDED_FRAMES.single { time ->
+        textExists("Wollongong · $time", substring = true)
     }
 
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
-
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    /** Digit 3 is Home's Radar row; the screen takes focus itself. */
-    private fun openRadar() {
-        press(KeyEvent.KEYCODE_3)
-    }
+    private fun nextSeededFrame(time: String): String =
+        SEEDED_FRAMES[(SEEDED_FRAMES.indexOf(time) + 1) % SEEDED_FRAMES.size]
 
     private fun radarTileUrls(): List<String> = tiles.fetchedUrls.filter { "rainviewer" in it }
 
@@ -165,28 +140,6 @@ class RadarFlowTest {
         }
     }
 
-    private fun loadingChips() =
-        composeRule.onAllNodesWithContentDescription("Loading radar…").fetchSemanticsNodes()
-
-    /** Pauses the loop with OK so a frame-time assertion has a stable frame to name. */
-    private fun pauseTheLoop() {
-        await("Pause")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Play")
-    }
-
-    /** The frame time currently on screen, read from the header (unique per frame). */
-    private fun currentFrameTime(): String = SEEDED_FRAMES.single { time ->
-        matches("Wollongong · $time", substring = true)
-    }
-
-    private fun nextSeededFrame(time: String): String =
-        SEEDED_FRAMES[(SEEDED_FRAMES.indexOf(time) + 1) % SEEDED_FRAMES.size]
-
-    /** Nodes whose text contains the time: the chip (exact) and the header. */
-    private fun timeNodes(text: String): Int =
-        composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
-
     // ------------------------------------------------------------------ tests
 
     /**
@@ -196,23 +149,23 @@ class RadarFlowTest {
      */
     @Test
     fun the_real_graph_reaches_the_radar_ready_state_and_names_the_frame() {
-        openRadar()
+        radarScreen.openFromHome()
 
-        await(attribution, substring = true)
-        composeRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
+        awaitText(attribution, substring = true)
+        activityRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
         // The header carries "Wollongong · <frame time>"; the frame time is the
         // newest frame's own epoch rendered in the location's zone, so it is a
         // fixed string here.
-        await("Wollongong · 3:40 am", substring = true)
+        awaitText("Wollongong · 3:40 am", substring = true)
         // It opens playing, so the OK hint offers the opposite action.
-        await("Pause")
+        awaitText("Pause")
     }
 
     /** The metadata really was requested for the active location, once, at open. */
     @Test
     fun opening_radar_asks_the_radar_source_once() {
-        openRadar()
-        await(attribution, substring = true)
+        radarScreen.openFromHome()
+        awaitText(attribution, substring = true)
 
         assertEquals(1, radar.calls)
     }
@@ -226,15 +179,15 @@ class RadarFlowTest {
      */
     @Test
     fun playing_advances_to_the_next_frame_without_a_press() {
-        openRadar()
-        await("Wollongong · 3:40 am", substring = true)
+        radarScreen.openFromHome()
+        awaitText("Wollongong · 3:40 am", substring = true)
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the loop advances from 3:40 to 1:40 with no key press",
             timeoutMillis = 10_000,
-        ) { matches("Wollongong · 1:40 am", substring = true) }
+        ) { textExists("Wollongong · 1:40 am", substring = true) }
 
-        composeRule.onNodeWithText("Wollongong · 1:40 am", substring = true).assertIsDisplayed()
+        activityRule.onNodeWithText("Wollongong · 1:40 am", substring = true).assertIsDisplayed()
     }
 
     /**
@@ -254,40 +207,40 @@ class RadarFlowTest {
             if ("v2/radar/1/" in url || "v2/radar/2/" in url) gate.await()
         }
 
-        openRadar()
+        radarScreen.openFromHome()
 
         // READY on the newest frame while its older siblings are held.
-        await("Wollongong · 3:40 am", substring = true)
-        await("Pause")
+        awaitText("Wollongong · 3:40 am", substring = true)
+        awaitText("Pause")
         assertEquals(
             "the header and the time pill must both name the newest frame",
             2,
-            timeNodes("3:40 am"),
+            timeTextCount("3:40 am"),
         )
         assertTrue(
             "the held frames must not be on screen while their fetches are held",
-            !matches("Wollongong · 1:40 am", substring = true) &&
-                !matches("Wollongong · 2:40 am", substring = true),
+            !textExists("Wollongong · 1:40 am", substring = true) &&
+                !textExists("Wollongong · 2:40 am", substring = true),
         )
 
         gate.complete(Unit)
 
         // The held frames land and are prepended behind the 3:40 on screen; the
         // oldest frame is only reachable once every frame is in the loop.
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the loop grows to include the held frames",
             timeoutMillis = 10_000,
-        ) { matches("Wollongong · 1:40 am", substring = true) }
+        ) { textExists("Wollongong · 1:40 am", substring = true) }
 
         // The loop still runs oldest → newest: a full walk steps through every
         // frame time in order and wraps back to where it paused.
-        pauseTheLoop()
+        radarScreen.pauseLoop()
         val start = currentFrameTime()
         var frame = start
         repeat(SEEDED_FRAMES.size) {
-            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            radarScreen.nextFrame()
             frame = nextSeededFrame(frame)
-            await("Wollongong · $frame", substring = true)
+            awaitText("Wollongong · $frame", substring = true)
         }
         assertEquals("a full walk must return to the paused frame", start, frame)
     }
@@ -304,18 +257,18 @@ class RadarFlowTest {
         val gate = CompletableDeferred<Unit>()
         radar.gate = gate
 
-        openRadar()
+        radarScreen.openFromHome()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the LOADING state shows the \"Loading radar…\" text",
             timeoutMillis = 10_000,
-        ) { matches("Loading radar…") }
-        composeRule.onNodeWithText("Loading radar…").assertIsDisplayed()
+        ) { textExists("Loading radar…") }
+        activityRule.onNodeWithText("Loading radar…").assertIsDisplayed()
 
         gate.complete(Unit)
 
-        await(attribution, substring = true)
-        composeRule.waitUntil(timeoutMillis = 5_000) { !matches("Loading radar…") }
+        awaitText(attribution, substring = true)
+        activityRobot.waitUntil(timeoutMillis = 5_000) { !textExists("Loading radar…") }
     }
 
     /**
@@ -330,22 +283,22 @@ class RadarFlowTest {
         val gate = CompletableDeferred<Unit>()
         radar.gate = gate
 
-        openRadar()
+        radarScreen.openFromHome()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the LOADING state shows the \"Loading radar…\" text",
             timeoutMillis = 10_000,
-        ) { matches("Loading radar…") }
+        ) { textExists("Loading radar…") }
         assertTrue(
             "the OK hint must not offer Retry while the load is still in flight",
-            !matches("Retry"),
+            !textExists("Retry"),
         )
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        radarScreen.pressOk()
 
         gate.complete(Unit)
 
-        await(attribution, substring = true)
+        awaitText(attribution, substring = true)
         assertEquals("an OK during Loading must not restart the load", 1, radar.calls)
     }
 
@@ -369,28 +322,28 @@ class RadarFlowTest {
             },
         )
 
-        openRadar()
+        radarScreen.openFromHome()
         // Hold the metadata until the canvas has reported its size, so the
         // budget keeps all ten frames rather than sizing from the fallback.
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches("Loading radar…") }
-        composeRule.waitForIdle()
+        activityRobot.waitUntil(timeoutMillis = 10_000) { textExists("Loading radar…") }
+        activityRobot.waitForIdle()
         gate.complete(Unit)
 
-        val viewModel = ViewModelProvider(composeRule.activity)[RadarViewModel::class.java]
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        val viewModel = radarScreen.viewModel
+        activityRobot.waitUntil(timeoutMillis = 10_000) {
             viewModel.state.value.frames.size == 10
         }
-        pauseTheLoop()
+        radarScreen.pauseLoop()
         val stepsToFourth = (3 - viewModel.state.value.frameIndex + 10) % 10
-        repeat(stepsToFourth) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        repeat(stepsToFourth) { radarScreen.nextFrame() }
 
-        await("Wollongong · 1:43 am", substring = true)
-        composeRule.onNodeWithText("4/10", substring = true).assertIsDisplayed()
+        awaitText("Wollongong · 1:43 am", substring = true)
+        activityRule.onNodeWithText("4/10", substring = true).assertIsDisplayed()
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        radarScreen.nextFrame()
 
-        await("Wollongong · 1:44 am", substring = true)
-        composeRule.onNodeWithText("5/10", substring = true).assertIsDisplayed()
+        awaitText("Wollongong · 1:44 am", substring = true)
+        activityRule.onNodeWithText("5/10", substring = true).assertIsDisplayed()
     }
 
     /**
@@ -401,8 +354,8 @@ class RadarFlowTest {
      */
     @Test
     fun a_zoom_fetch_in_flight_shows_a_spinner_chip_until_the_new_tiles_land() {
-        openRadar()
-        pauseTheLoop()
+        radarScreen.openFromHome()
+        radarScreen.pauseLoop()
 
         val gate = CompletableDeferred<Unit>()
         tiles.fetchGate = { url ->
@@ -411,22 +364,22 @@ class RadarFlowTest {
             if ("openstreetmap.org/9/" in url) gate.await()
         }
 
-        press(KeyEvent.KEYCODE_DPAD_UP)
+        radarScreen.zoomIn()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the zoom spinner chip is shown while the new tiles are in flight",
             timeoutMillis = 5_000,
-        ) { loadingChips().isNotEmpty() }
-        composeRule.onAllNodesWithContentDescription("Loading radar…")[0].assertIsDisplayed()
-        assertTrue("the current frame must stay on screen while zooming", matches("Wollongong · ", substring = true))
+        ) { radarScreen.hasLoadingChip() }
+        radarScreen.assertLoadingChipDisplayed()
+        assertTrue("the current frame must stay on screen while zooming", textExists("Wollongong · ", substring = true))
 
         gate.complete(Unit)
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the spinner chip clears once the new tiles land",
             timeoutMillis = 10_000,
-        ) { loadingChips().isEmpty() }
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        ) { !radarScreen.hasLoadingChip() }
+        activityRobot.waitUntil(timeoutMillis = 10_000) {
             tiles.fetchedUrls.any { "openstreetmap.org/9/" in it }
         }
         assertTrue(
@@ -444,10 +397,10 @@ class RadarFlowTest {
      */
     @Test
     fun zooming_out_paints_the_newest_frame_at_the_new_step_before_the_older_loop_arrives() {
-        openRadar()
-        pauseTheLoop()
-        val viewModel = ViewModelProvider(composeRule.activity)[RadarViewModel::class.java]
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        radarScreen.openFromHome()
+        radarScreen.pauseLoop()
+        val viewModel = radarScreen.viewModel
+        activityRobot.waitUntil(timeoutMillis = 10_000) {
             viewModel.state.value.frames.size == SEEDED_FRAMES.size
         }
 
@@ -456,9 +409,9 @@ class RadarFlowTest {
             if ("v2/radar/1/" in url || "v2/radar/2/" in url) gate.await()
         }
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        radarScreen.zoomOut()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the new zoom and its newest frame publish while older frames are held",
             timeoutMillis = 5_000,
         ) {
@@ -492,16 +445,16 @@ class RadarFlowTest {
             "the newest frame must have been fetched at the zoomed-out step",
             tiles.fetchedUrls.any { "v2/radar/3/256/7/" in it },
         )
-        await("Wollongong · 3:40 am", substring = true)
+        awaitText("Wollongong · 3:40 am", substring = true)
         assertEquals(
             "the header and the time pill must both name the newest frame",
             2,
-            timeNodes("3:40 am"),
+            timeTextCount("3:40 am"),
         )
 
         gate.complete(Unit)
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "the held frames prepend into the zoomed loop",
             timeoutMillis = 10_000,
         ) { viewModel.state.value.frames.size == SEEDED_FRAMES.size }
@@ -512,11 +465,11 @@ class RadarFlowTest {
             settled.frames.map { it.timeSec },
         )
         assertEquals("the newest frame stays on screen as older frames prepend", 2, settled.frameIndex)
-        await("Wollongong · 3:40 am", substring = true)
+        awaitText("Wollongong · 3:40 am", substring = true)
 
         // The completed loop still wraps from the newest frame to the oldest.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Wollongong · 1:40 am", substring = true)
+        radarScreen.nextFrame()
+        awaitText("Wollongong · 1:40 am", substring = true)
     }
 
     /**
@@ -525,18 +478,18 @@ class RadarFlowTest {
      */
     @Test
     fun right_and_left_step_through_the_frames() {
-        openRadar()
-        await("Wollongong · 1:40 am", substring = true)
+        radarScreen.openFromHome()
+        awaitText("Wollongong · 1:40 am", substring = true)
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Wollongong · 2:40 am", substring = true)
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Wollongong · 3:40 am", substring = true)
+        radarScreen.nextFrame()
+        awaitText("Wollongong · 2:40 am", substring = true)
+        radarScreen.nextFrame()
+        awaitText("Wollongong · 3:40 am", substring = true)
         // The list wraps at the ends, and so do the frames.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Wollongong · 1:40 am", substring = true)
-        press(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Wollongong · 3:40 am", substring = true)
+        radarScreen.nextFrame()
+        awaitText("Wollongong · 1:40 am", substring = true)
+        radarScreen.previousFrame()
+        awaitText("Wollongong · 3:40 am", substring = true)
     }
 
     /**
@@ -545,14 +498,14 @@ class RadarFlowTest {
      */
     @Test
     fun stepping_a_frame_pauses_the_loop() {
-        openRadar()
-        await("Pause")
+        radarScreen.openFromHome()
+        awaitText("Pause")
 
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        radarScreen.nextFrame()
 
-        await("Play")
+        awaitText("Play")
         // It opens on the newest frame, so Right wraps to the oldest.
-        await("Wollongong · 1:40 am", substring = true)
+        awaitText("Wollongong · 1:40 am", substring = true)
     }
 
     /**
@@ -566,13 +519,13 @@ class RadarFlowTest {
      */
     @Test
     fun a_held_ok_key_toggles_play_once() {
-        openRadar()
-        await("Pause")
+        radarScreen.openFromHome()
+        awaitText("Pause")
 
-        composeRule.activity.holdKey(KeyEvent.KEYCODE_DPAD_CENTER) { composeRule.waitForIdle() }
+        radarScreen.holdOk()
 
-        await("Play")
-        assertTrue("a four-event OK hold must toggle the loop once", !matches("Pause"))
+        awaitText("Play")
+        assertTrue("a four-event OK hold must toggle the loop once", !textExists("Pause"))
     }
 
     /**
@@ -583,14 +536,14 @@ class RadarFlowTest {
      */
     @Test
     fun up_zooms_in_and_refetches_the_tiles_for_that_step() {
-        openRadar()
-        await(attribution, substring = true)
+        radarScreen.openFromHome()
+        awaitText(attribution, substring = true)
         val before = radarTileUrls()
         val cap = RadarRules.MAX_ZOOM
 
-        press(KeyEvent.KEYCODE_DPAD_UP)
+        radarScreen.zoomIn()
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { radarTileUrls().size > before.size }
+        activityRobot.waitUntil(timeoutMillis = 5_000) { radarTileUrls().size > before.size }
         val after = radarTileUrls()
         assertTrue("zooming must fetch more tiles, not reuse the old ones", after.size > before.size)
         assertTrue(
@@ -607,16 +560,16 @@ class RadarFlowTest {
 
         // The ladder is clamped, so up to the top and back down the same number of
         // rungs ends on the default rung it started from.
-        val viewModel = ViewModelProvider(composeRule.activity)[RadarViewModel::class.java]
+        val viewModel = radarScreen.viewModel
         val toTop = RadarRules.ZOOM_STEP_MAX - RadarRules.DEFAULT_ZOOM_STEP
-        repeat(toTop) { press(KeyEvent.KEYCODE_DPAD_UP) }
-        repeat(toTop) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
+        repeat(toTop) { radarScreen.zoomIn() }
+        repeat(toTop) { radarScreen.zoomOut() }
+        activityRobot.waitUntil(timeoutMillis = 5_000) {
             viewModel.state.value.zoomStep == RadarRules.DEFAULT_ZOOM_STEP
         }
         assertTrue(
             "the screen must still be showing radar at the default step",
-            matches(attribution, substring = true),
+            textExists(attribution, substring = true),
         )
     }
 
@@ -628,31 +581,31 @@ class RadarFlowTest {
      */
     @Test
     fun zooming_past_a_ladder_end_changes_nothing_and_fetches_nothing() {
-        openRadar()
-        pauseTheLoop()
+        radarScreen.openFromHome()
+        radarScreen.pauseLoop()
 
-        fun zoomAndAwaitNewTiles(keyCode: Int) {
+        fun zoomAndAwaitNewTiles(zoom: () -> Unit) {
             val before = tiles.fetchedUrls.size
-            press(keyCode)
-            composeRule.waitUntil(timeoutMillis = 10_000) { tiles.fetchedUrls.size > before }
+            zoom()
+            activityRobot.waitUntil(timeoutMillis = 10_000) { tiles.fetchedUrls.size > before }
         }
 
         // Down four times: rung +1 → -3, the bottom of the ladder.
-        repeat(4) { zoomAndAwaitNewTiles(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(4) { zoomAndAwaitNewTiles(radarScreen::zoomOut) }
         val atTheBottom = tiles.fetchedUrls.size
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        settle()
+        radarScreen.zoomOut()
+        radarScreen.settleForNegativeAssertion()
         assertEquals("Down at the ladder end must not fetch", atTheBottom, tiles.fetchedUrls.size)
 
         // Up five times: -3 → +2, the top of the ladder.
-        repeat(5) { zoomAndAwaitNewTiles(KeyEvent.KEYCODE_DPAD_UP) }
+        repeat(5) { zoomAndAwaitNewTiles(radarScreen::zoomIn) }
         val atTheTop = tiles.fetchedUrls.size
-        press(KeyEvent.KEYCODE_DPAD_UP)
-        settle()
+        radarScreen.zoomIn()
+        radarScreen.settleForNegativeAssertion()
         assertEquals("Up at the ladder end must not fetch", atTheTop, tiles.fetchedUrls.size)
 
-        composeRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
-        assertTrue("the frame must still be on screen", matches("Wollongong · ", substring = true))
+        activityRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
+        assertTrue("the frame must still be on screen", textExists("Wollongong · ", substring = true))
     }
 
     /**
@@ -669,35 +622,35 @@ class RadarFlowTest {
      */
     @Test
     fun a_step_whose_new_radar_tiles_all_fail_keeps_the_view_and_clears_the_spinner() {
-        openRadar()
-        pauseTheLoop()
-        val viewModel = ViewModelProvider(composeRule.activity)[RadarViewModel::class.java]
+        radarScreen.openFromHome()
+        radarScreen.pauseLoop()
+        val viewModel = radarScreen.viewModel
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        radarScreen.zoomOut()
+        activityRobot.waitUntil(timeoutMillis = 10_000) {
             viewModel.state.value.zoomStep == RadarRules.DEFAULT_ZOOM_STEP - 1
         }
 
         tiles.failWhen = { "/512/" in it }
         val before = tiles.fetchedUrls.size
-        press(KeyEvent.KEYCODE_DPAD_UP)
+        radarScreen.zoomIn()
 
-        composeRule.waitUntil(timeoutMillis = 10_000) { tiles.fetchedUrls.size > before }
-        composeRule.waitUntil(timeoutMillis = 10_000) { loadingChips().isEmpty() }
+        activityRobot.waitUntil(timeoutMillis = 10_000) { tiles.fetchedUrls.size > before }
+        activityRobot.waitUntil(timeoutMillis = 10_000) { !radarScreen.hasLoadingChip() }
         assertEquals(
             "a failed step must not move the rung",
             RadarRules.DEFAULT_ZOOM_STEP - 1,
             viewModel.state.value.zoomStep,
         )
-        composeRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
-        assertTrue("the current frame must stay on screen", matches("Wollongong · ", substring = true))
+        activityRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
+        assertTrue("the current frame must stay on screen", textExists("Wollongong · ", substring = true))
 
         // The next press retries the same rung now that tiles work again.
         tiles.failWhen = { false }
         val beforeRetry = tiles.fetchedUrls.size
-        press(KeyEvent.KEYCODE_DPAD_UP)
+        radarScreen.zoomIn()
 
-        composeRule.waitUntil(timeoutMillis = 10_000) { tiles.fetchedUrls.size > beforeRetry }
+        activityRobot.waitUntil(timeoutMillis = 10_000) { tiles.fetchedUrls.size > beforeRetry }
         val retryFetches = tiles.fetchedUrls.drop(beforeRetry)
         assertTrue(
             "a failed step must keep the current rung, so the retry asks for z8; asked: ${retryFetches.take(3)}",
@@ -707,7 +660,7 @@ class RadarFlowTest {
             "the failed step must not have advanced the ladder past the current rung",
             retryFetches.none { "openstreetmap.org/9/" in it },
         )
-        composeRule.waitUntil(timeoutMillis = 10_000) { loadingChips().isEmpty() }
+        activityRobot.waitUntil(timeoutMillis = 10_000) { !radarScreen.hasLoadingChip() }
     }
 
     // ------------------------------------------------------------- hint taps
@@ -715,47 +668,47 @@ class RadarFlowTest {
     /** The OK hint must toggle the loop exactly as the key does. */
     @Test
     fun tapping_the_ok_hint_toggles_play() {
-        openRadar()
-        await("Pause")
+        radarScreen.openFromHome()
+        awaitText("Pause")
 
-        composeRule.onNodeWithText("Pause").performClick()
+        radarScreen.tapPauseHint()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "tapping the OK hint pauses the loop",
             timeoutMillis = 10_000,
-        ) { matches("Play") }
-        composeRule.onNodeWithText("Play").assertIsDisplayed()
+        ) { textExists("Play") }
+        activityRule.onNodeWithText("Play").assertIsDisplayed()
     }
 
     /** The ◀▶ hint must step to the next frame exactly as the key does. */
     @Test
     fun tapping_the_frames_hint_steps_to_the_next_frame() {
-        openRadar()
-        pauseTheLoop()
+        radarScreen.openFromHome()
+        radarScreen.pauseLoop()
 
         val next = nextSeededFrame(currentFrameTime())
 
-        composeRule.onNodeWithText("Frames").performClick()
+        radarScreen.tapFramesHint()
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "tapping the Frames hint steps to $next",
             timeoutMillis = 10_000,
-        ) { matches("Wollongong · $next", substring = true) }
-        composeRule.onNodeWithText("Wollongong · $next", substring = true).assertIsDisplayed()
+        ) { textExists("Wollongong · $next", substring = true) }
+        activityRule.onNodeWithText("Wollongong · $next", substring = true).assertIsDisplayed()
     }
 
     /** The ▲▼ hint must zoom and refetch at the next rung exactly as the key does. */
     @Test
     fun tapping_the_zoom_hint_refetches_the_next_rung() {
-        openRadar()
-        await(attribution, substring = true)
-        pauseTheLoop()
+        radarScreen.openFromHome()
+        awaitText(attribution, substring = true)
+        radarScreen.pauseLoop()
 
-        composeRule.onNodeWithText("Zoom").performClick()
+        radarScreen.tapZoomHint()
 
         // The rain URL doesn't move between rungs (z7 is the provider's cap), so the
         // next rung's basemap zoom is what proves the tap took effect.
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "tapping the Zoom hint fetches the next rung's basemap",
             timeoutMillis = 10_000,
         ) { tiles.fetchedUrls.any { "openstreetmap.org/9/" in it } }
@@ -772,18 +725,17 @@ class RadarFlowTest {
      */
     @Test
     fun back_returns_to_home() {
-        openRadar()
-        await(attribution, substring = true)
+        radarScreen.openFromHome()
+        awaitText(attribution, substring = true)
 
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        composeRule.waitForIdle()
+        activityRobot.back(settle = true)
 
-        composeRule.waitUntil(
+        activityRobot.waitUntil(
             conditionDescription = "Back on Radar returns to Home",
             timeoutMillis = 10_000,
-        ) { matches(homeFirstRow) }
-        composeRule.onNodeWithText(homeFirstRow).assertIsDisplayed()
-        assertTrue("Radar must have closed", !matches(attribution, substring = true))
+        ) { textExists(homeFirstRow) }
+        activityRule.onNodeWithText(homeFirstRow).assertIsDisplayed()
+        assertTrue("Radar must have closed", !textExists(attribution, substring = true))
     }
 
     /**
@@ -795,18 +747,18 @@ class RadarFlowTest {
     @Test
     fun no_location_radar_asks_for_a_location_and_ok_opens_add_location() {
         removeAllLocations()
-        await("No saved location")
+        awaitText("No saved location")
 
         // With no saved location Home shows Add location, then Radar as row 2.
-        press(KeyEvent.KEYCODE_2)
-        await("Add a location to use radar")
-        assertTrue("Frames must not be offered without a location", !matches("Frames"))
-        assertTrue("Zoom must not be offered without a location", !matches("Zoom"))
-        assertTrue("a missing location is not a radar outage", !matches("Radar unavailable"))
+        radarScreen.openFromEmptyHome()
+        awaitText("Add a location to use radar")
+        assertTrue("Frames must not be offered without a location", !textExists("Frames"))
+        assertTrue("Zoom must not be offered without a location", !textExists("Zoom"))
+        assertTrue("a missing location is not a radar outage", !textExists("Radar unavailable"))
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        radarScreen.pressOk()
 
-        await("Search for an Australian place")
+        awaitText("Search for an Australian place")
     }
 
     /**
@@ -817,15 +769,15 @@ class RadarFlowTest {
     @Test
     fun a_failing_radar_fetch_says_so_and_ok_retries_into_a_working_radar() {
         radar.failure = IOException("rainviewer is down")
-        openRadar()
-        await("Radar unavailable")
-        await("Retry")
+        radarScreen.openFromHome()
+        awaitText("Radar unavailable")
+        awaitText("Retry")
 
         radar.failure = null
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        radarScreen.pressOk()
 
-        await(attribution, substring = true)
-        assertTrue("a recovered radar must not still show the error", !matches("Radar unavailable"))
+        awaitText(attribution, substring = true)
+        assertTrue("a recovered radar must not still show the error", !textExists("Radar unavailable"))
         assertEquals("the retry must have re-asked the radar source", 2, radar.calls)
     }
 
@@ -837,10 +789,10 @@ class RadarFlowTest {
     fun no_published_frames_says_so_rather_than_showing_an_empty_map() {
         radar.maps = RadarMaps(host = "tilecache.rainviewer.com", pastFrames = emptyList())
 
-        openRadar()
+        radarScreen.openFromHome()
 
-        await("No radar frames")
-        await("Retry")
+        awaitText("No radar frames")
+        awaitText("Retry")
     }
 
     /**
@@ -854,19 +806,19 @@ class RadarFlowTest {
         // with only one saved location a cycling bug would set the same id back and
         // the check would pass regardless.
         runBlocking { locations.addCanberra() }
-        openRadar()
-        await(attribution, substring = true)
+        radarScreen.openFromHome()
+        awaitText(attribution, substring = true)
         val before = runBlocking { settings.activeLocationId.first() }
 
-        press(KeyEvent.KEYCODE_POUND)
-        settle()
+        radarScreen.requestLocationCycle()
+        radarScreen.settleForNegativeAssertion()
 
         assertEquals(
             "pound on Radar must not cycle the active location",
             before,
             runBlocking { settings.activeLocationId.first() },
         )
-        composeRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
+        activityRule.onNodeWithText(attribution, substring = true).assertIsDisplayed()
     }
 
     private companion object {

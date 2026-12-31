@@ -29,6 +29,9 @@ data class AddLocationUiState(
     val results: List<GeoResult> = emptyList(),
     val searching: Boolean = false,
     val error: Boolean = false,
+    val saving: Boolean = false,
+    val saveFailed: Boolean = false,
+    val saved: Boolean = false,
     val locationCount: Int = 0,
     val savedCoordinates: Set<PlaceCoordinates> = emptySet(),
 ) {
@@ -54,6 +57,10 @@ class AddLocationViewModel @Inject constructor(
     private val searching = MutableStateFlow(false)
     private val error = MutableStateFlow(false)
     private val savedLocations = MutableStateFlow<List<LocationEntity>>(emptyList())
+    private val saveOutcome = MutableStateFlow<SaveOutcome?>(null)
+
+    private enum class SaveOutcome { SUCCEEDED, FAILED }
+    private val queued = MutableStateFlow(false)
     private var searchJob: Job? = null
 
     /** Test seam: screen tests drive search without wall-clock debounce. */
@@ -65,7 +72,7 @@ class AddLocationViewModel @Inject constructor(
         }
     }
 
-    val state: StateFlow<AddLocationUiState> = combine(
+    private fun baseState() = combine(
         query,
         results,
         searching,
@@ -78,9 +85,19 @@ class AddLocationViewModel @Inject constructor(
             searching = s,
             error = e,
             locationCount = saved.size,
-            savedCoordinates = saved
-                .map { PlaceCoordinates(it.latitude, it.longitude) }
-                .toSet(),
+            savedCoordinates = saved.map { PlaceCoordinates(it.latitude, it.longitude) }.toSet(),
+        )
+    }
+
+    val state: StateFlow<AddLocationUiState> = combine(
+        baseState(),
+        saveOutcome,
+        queued,
+    ) { base, outcome, ownSaveInFlight ->
+        base.copy(
+            saving = ownSaveInFlight,
+            saved = outcome == SaveOutcome.SUCCEEDED,
+            saveFailed = outcome == SaveOutcome.FAILED,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AddLocationUiState())
 
@@ -90,6 +107,12 @@ class AddLocationViewModel @Inject constructor(
         results.value = emptyList()
         searching.value = false
         error.value = false
+        saveOutcome.value = null
+    }
+
+    /** The screen consumes completion before popping so a later visit starts fresh. */
+    fun consumeSaveSuccess() {
+        if (saveOutcome.value == SaveOutcome.SUCCEEDED) saveOutcome.value = null
     }
 
     fun onQueryChange(newQuery: String) {
@@ -155,9 +178,20 @@ class AddLocationViewModel @Inject constructor(
      * ViewModel, so it survives the screen closing and Home shows its status.
      */
     fun save(result: GeoResult): Job = viewModelScope.launch {
-        val id = locations.addOrGetExisting(result)
-        settings.setActiveLocationId(id)
-        refreshState.refreshLocation(id)
+        saveOutcome.value = null
+        queued.value = true
+        try {
+            val id = locations.addOrGetExisting(result)
+            settings.setActiveLocationId(id)
+            saveOutcome.value = if (refreshState.refreshLocation(id)) SaveOutcome.SUCCEEDED else SaveOutcome.FAILED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the location and the screen so a failed first fetch is explicit.
+            saveOutcome.value = SaveOutcome.FAILED
+        } finally {
+            queued.value = false
+        }
     }
 
     companion object {

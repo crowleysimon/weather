@@ -85,7 +85,7 @@ class HomeViewModel @Inject constructor(
                 LocationsData(
                     location = location,
                     current = current,
-                    nextRainHour = hours.firstOrNull { it.precipProbabilityPct >= RAIN_CHANCE_THRESHOLD },
+                    nextRainHour = hours.firstOrNull { (it.precipProbabilityPct ?: 0) >= RAIN_CHANCE_THRESHOLD },
                     hourlyStrip = hours.take(4),
                     daily = daily,
                     forecastLoaded = true,

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,11 +32,11 @@ class DatabaseMigrationsTest {
     }
 
     @Test
-    fun migration_from_1_to_2_adds_is_day_and_preserves_rows() {
+    fun migration_from_1_to_3_adds_days_and_preserves_rows() {
         createVersion1()
 
         val database = Room.databaseBuilder(context, WeatherDatabase::class.java, DB_NAME)
-            .addMigrations(*DatabaseMigrations.ALL)
+            .addMigrations(DatabaseMigrations.MIGRATION_1_2, DatabaseMigrations.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -43,17 +44,46 @@ class DatabaseMigrationsTest {
                 assertEquals("Canberra", database.locationDao().get("loc-1")!!.name)
 
                 val current = database.forecastDao().observeCurrent("loc-1").first()!!
-                assertEquals(true, current.isDay) // existing rows default to day
+                assertEquals(true, current.isDay) // Legacy migration preserves the old schema's default.
                 assertEquals(9.7, current.temperatureC, 0.001)
 
                 val hourly = database.forecastDao().observeHourly("loc-1", 0L).first()
                 assertEquals(listOf(true, true), hourly.map { it.isDay })
+            }
+        } finally {
+            database.close()
+        }
+    }
 
-                assertEquals(1, database.forecastDao().observeDaily("loc-1").first().size)
-
-                // The new column round-trips through upserts.
-                database.forecastDao().putCurrent(current.copy(isDay = false))
-                assertEquals(false, database.forecastDao().observeCurrent("loc-1").first()!!.isDay)
+    @Test
+    fun migration_2_to_3_adds_nullable_semantics_and_preserves_existing_values() {
+        createVersion1()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(DB_NAME)
+            .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("version 2 was already created")
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    DatabaseMigrations.MIGRATION_1_2.migrate(db)
+                }
+            })
+            .build()
+        FrameworkSQLiteOpenHelperFactory().create(configuration).writableDatabase.close()
+        val database = Room.databaseBuilder(context, WeatherDatabase::class.java, DB_NAME)
+            .addMigrations(DatabaseMigrations.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            runBlocking {
+                assertEquals(3, database.openHelper.readableDatabase.version)
+                assertEquals(true, database.forecastDao().observeCurrent(locationId).first()!!.isDay)
+                val hourly = database.forecastDao().observeHourly(locationId, 0L).first()
+                assertEquals(listOf(true, true), hourly.map { it.isDay })
+                database.forecastDao().putHourly(listOf(hourly[0].copy(precipProbabilityPct = null, isDay = null)))
+                val unknown = database.forecastDao().observeHourly(locationId, 0L).first().first()
+                assertNull(unknown.precipProbabilityPct)
+                assertNull(unknown.isDay)
+                val daily = database.forecastDao().observeDaily(locationId).first()[0]
+                assertEquals(29, daily.precipProbabilityMaxPct)
             }
         } finally {
             database.close()
@@ -104,6 +134,7 @@ class DatabaseMigrationsTest {
 
     private companion object {
         const val DB_NAME = "weather-migration-test.db"
+        const val locationId = "loc-1"
 
         val VERSION_1_SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `locations` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, " +

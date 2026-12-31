@@ -3,14 +3,8 @@ package com.crowleysimon.weather
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.crowleysimon.weather.data.ForecastRepository
 import com.crowleysimon.weather.data.GeoResult
@@ -18,8 +12,8 @@ import com.crowleysimon.weather.data.LocationRepository
 import com.crowleysimon.weather.settings.SettingsStore
 import com.crowleysimon.weather.testing.addCanberra
 import com.crowleysimon.weather.testing.addSample
-import com.crowleysimon.weather.testing.dispatchKey
-import com.crowleysimon.weather.testing.holdKey
+import com.crowleysimon.weather.testing.robots.LocationsRobot
+import com.crowleysimon.weather.testing.robots.WeatherActivityRobot
 import com.crowleysimon.weather.testing.saveSample
 import com.crowleysimon.weather.testing.saveSampleAt
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -76,8 +70,10 @@ class LocationManagementFlowTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    private val activityRobot = WeatherActivityRobot()
+
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = activityRobot.composeRule
 
     @Inject
     lateinit var locations: LocationRepository
@@ -89,11 +85,13 @@ class LocationManagementFlowTest {
     lateinit var settings: SettingsStore
 
     private val homeFirstRow = "1 Today"
+    private val wollongongRowPrefix = "1 Wollongong, New South Wales"
     private val wollongongActive = "1 Wollongong, New South Wales · Active"
     private val canberraRow = "2 Canberra, Australian Capital Territory"
     private val canberraActive = "2 Canberra, Australian Capital Territory · Active"
     private val moreScreenFirstRow = "1 Set as active"
-    private val deleteRow = "2 Delete"
+
+    private lateinit var flow: LocationsRobot
 
     private lateinit var wollongongId: String
     private lateinit var canberraId: String
@@ -101,6 +99,7 @@ class LocationManagementFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
+        flow = LocationsRobot(activityRobot, settings)
         runBlocking {
             wollongongId = locations.addSample()
             forecasts.saveSample(locations.get(wollongongId)!!)
@@ -114,81 +113,26 @@ class LocationManagementFlowTest {
             // screen is supposed to show.
             settings.setActiveLocationId(wollongongId)
         }
-        await("9.7°")
+        activityRobot.await("9.7°")
     }
 
     // ---------------------------------------------------------------- helpers
 
-    private fun await(text: String, substring: Boolean = false) {
-        composeRule.waitUntil(timeoutMillis = 10_000) { matches(text, substring) }
-    }
+    private fun openLocations() = flow.openLocations(wollongongRowPrefix, substring = true)
 
-    private fun matches(text: String, substring: Boolean = false) =
-        composeRule.onAllNodesWithText(text, substring = substring)
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun press(keyCode: Int) {
-        composeRule.activity.dispatchKey(keyCode)
-        composeRule.waitForIdle()
-    }
-
-    private fun back() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    private fun openLocations() {
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        press(KeyEvent.KEYCODE_1)
-        // Matched on a prefix: which row carries the "Active" marker depends on what
-        // the test has already selected, and the first row is there either way.
-        await("1 Wollongong, New South Wales", substring = true)
-    }
-
-    /** The `*`-routed "more" screen for the row currently highlighted. */
-    private fun openMore() {
-        press(KeyEvent.KEYCODE_STAR)
-        await(moreScreenFirstRow)
-    }
-
-    /** The list with the highlight on Canberra. */
     private fun highlightCanberra() {
         openLocations()
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
         composeRule.onNodeWithText(canberraRow).assertIsDisplayed()
     }
 
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
+        composeRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+
     private fun savedNames(): List<String> =
         runBlocking { locations.observeAll().first().map { it.name } }
-
-    private fun activeId(): String? = runBlocking { settings.activeLocationId.first() }
-
-    /**
-     * Waits for the stored selection to become [id]. Deleting the active location
-     * clears the store only after the row is already gone — `delete()` commits the
-     * Room delete first and only then reads and rewrites the DataStore — so
-     * asserting straight after the list update races the clear.
-     *
-     * Each poll attempt performs a node query first: the clear is a DataStore write
-     * queued on the delete coroutine, so it needs the main looper to move, and
-     * `waitUntil`'s own polling does not move it here — a node query does
-     * (`getRoots` -> `waitForIdle`). A loop that only read the store never let the
-     * write land (rss 961613a / family note, 2026-09-30).
-     */
-    private fun awaitActiveId(id: String?) {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onRoot().assertExists()
-            activeId() == id
-        }
-    }
-
-    /** The delete confirmation, opened with keys from the more screen. */
-    private fun openDeleteDialog() {
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        await(deleteRow)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Delete location?")
-    }
 
     // ---------------------------------------------------------- choosing active
 
@@ -200,35 +144,31 @@ class LocationManagementFlowTest {
     fun ok_on_a_location_row_makes_it_active_and_home_follows() {
         highlightCanberra()
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await(canberraActive)
-        assertEquals(canberraId, activeId())
-        back()
-        await("1 Locations")
-        back()
-        await("21.3°")
+        activityRobot.await(canberraActive)
+        assertEquals(canberraId, flow.activeId())
+        activityRobot.back()
+        activityRobot.await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
-        assertTrue("Home must leave the old location behind", !matches("9.7°"))
+        assertTrue("Home must leave the old location behind", !textExists("9.7°"))
     }
 
     /** ...and the marker follows the written selection rather than the row order. */
     @Test
     fun the_active_marker_follows_the_written_selection() {
         highlightCanberra()
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        await(canberraActive)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.await(canberraActive)
 
-        back()
-        await("1 Locations")
-        back()
-        await(homeFirstRow)
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
         openLocations()
 
         composeRule.onNodeWithText(canberraActive).assertIsDisplayed()
         assertTrue(
             "the previously active row must lose its marker",
-            !matches("1 Wollongong, New South Wales · Active"),
+            !textExists(wollongongActive),
         )
     }
 
@@ -237,10 +177,10 @@ class LocationManagementFlowTest {
     fun a_numbered_shortcut_activates_that_location() {
         openLocations()
 
-        press(KeyEvent.KEYCODE_2)
+        activityRobot.press(KeyEvent.KEYCODE_2)
 
-        await(canberraActive)
-        assertEquals(canberraId, activeId())
+        activityRobot.await(canberraActive)
+        assertEquals(canberraId, flow.activeId())
     }
 
     /**
@@ -252,11 +192,10 @@ class LocationManagementFlowTest {
     fun a_repeat_digit_does_not_activate_a_location() {
         openLocations()
 
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_2, repeatCount = 3)
-        composeRule.waitForIdle()
+        activityRobot.press(KeyEvent.KEYCODE_2, repeatCount = 3)
 
-        assertTrue("a repeat digit must not change the selection", !matches(canberraActive))
-        assertEquals(wollongongId, activeId())
+        assertTrue("a repeat digit must not change the selection", !textExists(canberraActive))
+        assertEquals(wollongongId, flow.activeId())
     }
 
     // ------------------------------------------------------------- the more screen
@@ -273,12 +212,12 @@ class LocationManagementFlowTest {
     @Test
     fun star_routes_the_more_screen_to_the_highlighted_location() {
         highlightCanberra()
-        openMore()
+        flow.openMore()
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await(canberraActive)
-        assertEquals(canberraId, activeId())
+        activityRobot.await(canberraActive)
+        assertEquals(canberraId, flow.activeId())
     }
 
     /**
@@ -290,15 +229,13 @@ class LocationManagementFlowTest {
     fun a_held_star_key_pushes_exactly_one_screen() {
         openLocations()
 
-        composeRule.activity.holdKey(KeyEvent.KEYCODE_STAR)
-        await(moreScreenFirstRow)
+        activityRobot.hold(KeyEvent.KEYCODE_STAR)
+        activityRobot.await(moreScreenFirstRow)
 
-        back()
-        await(wollongongActive)
-        back()
-        await("1 Locations")
-        back()
-        await(homeFirstRow)
+        activityRobot.back()
+        activityRobot.await(wollongongActive)
+        activityRobot.back()
+        activityRobot.await(homeFirstRow)
     }
 
     /** `#` cycles the active location from this screen too, and the marker follows. */
@@ -306,21 +243,21 @@ class LocationManagementFlowTest {
     fun pound_cycles_the_active_location_from_the_locations_list() {
         openLocations()
 
-        press(KeyEvent.KEYCODE_POUND)
+        activityRobot.press(KeyEvent.KEYCODE_POUND)
 
-        await(canberraActive)
-        assertEquals(canberraId, activeId())
+        activityRobot.await(canberraActive)
+        assertEquals(canberraId, flow.activeId())
     }
 
     /** The override is cleared on the way out, so `*` opens More again next time. */
     @Test
     fun star_still_routes_to_more_after_leaving_and_returning() {
         highlightCanberra()
-        openMore()
-        back()
-        await(canberraRow)
+        flow.openMore()
+        activityRobot.back()
+        activityRobot.await(canberraRow)
 
-        openMore()
+        flow.openMore()
 
         composeRule.onNodeWithText(moreScreenFirstRow).assertIsDisplayed()
     }
@@ -328,13 +265,13 @@ class LocationManagementFlowTest {
     @Test
     fun set_active_from_the_more_screen_writes_the_store_and_closes() {
         highlightCanberra()
-        openMore()
+        flow.openMore()
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await(canberraActive)
-        assertEquals(canberraId, activeId())
-        assertTrue("the more screen must close after setting active", !matches(moreScreenFirstRow))
+        activityRobot.await(canberraActive)
+        assertEquals(canberraId, flow.activeId())
+        assertTrue("the more screen must close after setting active", !textExists(moreScreenFirstRow))
     }
 
     /**
@@ -347,18 +284,20 @@ class LocationManagementFlowTest {
     @Test
     fun the_more_screen_and_its_delete_prompt_name_the_highlighted_location() {
         highlightCanberra()
-        openMore()
+        flow.openMore()
 
         // The header renders the subtitle with its own leading spacing, so the name
         // is matched as a substring (the screen test does the same).
-        await("Canberra, Australian Capital Territory", substring = true)
-        composeRule.onNodeWithText("Canberra, Australian Capital Territory", substring = true).assertIsDisplayed()
-        assertTrue("the header must not still name Wollongong", !matches("Wollongong", substring = true))
+        activityRobot.await("Canberra, Australian Capital Territory", substring = true)
+        composeRule.onNodeWithText("Canberra, Australian Capital Territory", substring = true)
+            .assertIsDisplayed()
+        assertTrue("the header must not still name Wollongong", !textExists("Wollongong", substring = true))
 
-        openDeleteDialog()
+        flow.openDeleteDialog()
 
-        await("Remove Canberra, Australian Capital Territory and its forecast?")
-        composeRule.onNodeWithText("Remove Canberra, Australian Capital Territory and its forecast?").assertIsDisplayed()
+        activityRobot.await("Remove Canberra, Australian Capital Territory and its forecast?")
+        composeRule.onNodeWithText("Remove Canberra, Australian Capital Territory and its forecast?")
+            .assertIsDisplayed()
     }
 
     /**
@@ -381,22 +320,19 @@ class LocationManagementFlowTest {
             settings.setActiveLocationId(richmondNsw)
         }
 
-        await("Richmond, New South Wales")
+        activityRobot.await("Richmond, New South Wales")
         composeRule.onNodeWithText("Richmond, New South Wales").assertIsDisplayed()
 
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        press(KeyEvent.KEYCODE_1)
-        await("1 Richmond, New South Wales · Active")
+        flow.openLocations("1 Richmond, New South Wales · Active")
         composeRule.onNodeWithText("1 Richmond, New South Wales · Active").assertIsDisplayed()
         composeRule.onNodeWithText("2 Richmond, Tasmania").assertIsDisplayed()
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        openMore()
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        flow.openMore()
         // The more screen's subtitle names the place, so match it as a substring.
-        await("Richmond, Tasmania", substring = true)
-        openDeleteDialog()
-        await("Remove Richmond, Tasmania and its forecast?")
+        activityRobot.await("Richmond, Tasmania", substring = true)
+        flow.openDeleteDialog()
+        activityRobot.await("Remove Richmond, Tasmania and its forecast?")
         composeRule.onNodeWithText("Remove Richmond, Tasmania and its forecast?").assertIsDisplayed()
     }
 
@@ -411,15 +347,15 @@ class LocationManagementFlowTest {
     @Test
     fun confirming_the_dialog_deletes_the_location_from_the_database_and_the_list() {
         highlightCanberra()
-        openMore()
-        openDeleteDialog()
+        flow.openMore()
+        flow.openDeleteDialog()
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
 
         composeRule.onNodeWithText("Delete").performClick()
 
-        await(wollongongActive)
+        activityRobot.await(wollongongActive)
         assertEquals(listOf("Wollongong"), savedNames())
-        assertTrue("the deleted row must leave the list", !matches(canberraRow))
+        assertTrue("the deleted row must leave the list", !textExists(canberraRow))
         assertEquals(0, runBlocking { forecasts.observeDaily(canberraId).first().size })
     }
 
@@ -427,12 +363,12 @@ class LocationManagementFlowTest {
     @Test
     fun cancelling_the_dialog_keeps_the_location() {
         highlightCanberra()
-        openMore()
-        openDeleteDialog()
+        flow.openMore()
+        flow.openDeleteDialog()
 
         composeRule.onNodeWithText("Cancel").performClick()
 
-        await(moreScreenFirstRow)
+        activityRobot.await(moreScreenFirstRow)
         assertEquals(listOf("Wollongong", "Canberra"), savedNames())
     }
 
@@ -445,20 +381,18 @@ class LocationManagementFlowTest {
     @Test
     fun deleting_the_active_location_clears_the_selection_and_home_falls_back() {
         openLocations()
-        openMore()
-        openDeleteDialog()
+        flow.openMore()
+        flow.openDeleteDialog()
 
         composeRule.onNodeWithText("Delete").performClick()
 
         // Wollongong is gone, so the remaining row takes the first slot and
         // becomes the fallback active place while the stored selection is cleared.
-        await("1 Canberra, Australian Capital Territory · Active")
-        awaitActiveId(null)
-        assertNull("the stale selection must be cleared", activeId())
-        back()
-        await("1 Locations")
-        back()
-        await("21.3°")
+        activityRobot.await("1 Canberra, Australian Capital Territory · Active")
+        flow.awaitActiveId(null)
+        assertNull("the stale selection must be cleared", flow.activeId())
+        activityRobot.back()
+        activityRobot.await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
     }
 
@@ -471,19 +405,17 @@ class LocationManagementFlowTest {
         // Seeded away so the UI delete below is the one that empties the app.
         runBlocking { locations.delete(canberraId) }
         openLocations()
-        openMore()
-        openDeleteDialog()
+        flow.openMore()
+        flow.openDeleteDialog()
 
         composeRule.onNodeWithText("Delete").performClick()
 
-        await("No saved locations")
-        back()
-        await("1 Locations")
-        back()
-        await("No saved location")
+        activityRobot.await("No saved locations")
+        activityRobot.back()
+        activityRobot.await("No saved location")
         composeRule.onNodeWithText("Press OK to add one").assertIsDisplayed()
-        awaitActiveId(null)
-        assertNull(activeId())
+        flow.awaitActiveId(null)
+        assertNull(flow.activeId())
         assertEquals(emptyList<String>(), savedNames())
     }
 
@@ -496,12 +428,12 @@ class LocationManagementFlowTest {
     @Test
     fun a_held_ok_key_opens_one_delete_dialog() {
         highlightCanberra()
-        openMore()
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        flow.openMore()
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
 
-        composeRule.activity.holdKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.hold(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await("Delete location?")
+        activityRobot.await("Delete location?")
         composeRule.onNodeWithText("Delete location?").assertIsDisplayed()
         // One dialog means one title and one button pair; a second would double them.
         assertEquals(
@@ -523,14 +455,11 @@ class LocationManagementFlowTest {
     @Test
     fun the_no_locations_state_renders_the_message_and_the_selected_add_row() {
         removeAllLocations()
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        press(KeyEvent.KEYCODE_1)
-        await("No saved locations")
+        flow.openLocations("No saved locations")
 
         composeRule.onNodeWithText("No saved locations").assertIsDisplayed()
         composeRule.onNodeWithText("Add location").assertIsDisplayed()
-        assertRowSelected("Add location")
+        flow.assertRowSelected("Add location")
     }
 
     /**
@@ -541,15 +470,12 @@ class LocationManagementFlowTest {
     @Test
     fun ok_on_the_only_add_row_opens_add_location_with_no_saved_locations() {
         removeAllLocations()
-        press(KeyEvent.KEYCODE_STAR)
-        await("1 Locations")
-        press(KeyEvent.KEYCODE_1)
-        await("No saved locations")
-        assertRowSelected("Add location")
+        flow.openLocations("No saved locations")
+        flow.assertRowSelected("Add location")
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await("Search for an Australian place")
+        activityRobot.await("Search for an Australian place")
     }
 
     /**
@@ -559,13 +485,13 @@ class LocationManagementFlowTest {
     @Test
     fun down_to_the_add_row_and_ok_opens_add_location_with_saved_locations() {
         openLocations()
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertRowSelected("Add location")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        flow.assertRowSelected("Add location")
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        await("Search for an Australian place")
+        activityRobot.await("Search for an Australian place")
     }
 
     // ----------------------------------------------------------- global keys
@@ -578,13 +504,13 @@ class LocationManagementFlowTest {
     @Test
     fun up_from_the_first_row_wraps_to_the_add_row_and_down_wraps_back() {
         openLocations()
-        assertRowSelected("1 Wollongong, New South Wales")
+        flow.assertRowSelected(wollongongRowPrefix)
 
-        press(KeyEvent.KEYCODE_DPAD_UP)
-        assertRowSelected("Add location")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
+        flow.assertRowSelected("Add location")
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertRowSelected("1 Wollongong, New South Wales")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        flow.assertRowSelected(wollongongRowPrefix)
     }
 
     /**
@@ -600,13 +526,13 @@ class LocationManagementFlowTest {
         composeRule.onNodeWithText("9 Place 6, New South Wales").assertIsDisplayed()
         composeRule.onAllNodesWithText("Add location").assertCountEquals(0)
 
-        press(KeyEvent.KEYCODE_9)
+        activityRobot.press(KeyEvent.KEYCODE_9)
 
-        assertRowSelected("9 Place 6, New South Wales")
-        await("9 Place 6, New South Wales · Active")
+        flow.assertRowSelected("9 Place 6, New South Wales")
+        activityRobot.await("9 Place 6, New South Wales · Active")
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertRowSelected("1 Wollongong, New South Wales")
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        flow.assertRowSelected(wollongongRowPrefix)
     }
 
     /**
@@ -619,19 +545,19 @@ class LocationManagementFlowTest {
         runBlocking { (0 until 7).map { locations.addSample("Place $it") } }
         openLocations()
 
-        await("9 of 9", substring = true)
+        activityRobot.await("9 of 9", substring = true)
         composeRule.onNodeWithText("Delete one to add another").assertIsDisplayed()
         composeRule.onAllNodesWithText("Add location").assertCountEquals(0)
 
         // The ninth place is the last row: Down wraps to the first, and OK there
         // activates it instead of reaching a search screen.
-        press(KeyEvent.KEYCODE_9)
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertRowSelected("1 Wollongong, New South Wales")
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        activityRobot.press(KeyEvent.KEYCODE_9)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        flow.assertRowSelected(wollongongRowPrefix)
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         composeRule.onAllNodesWithText("Search for an Australian place").assertCountEquals(0)
-        await("9 of 9", substring = true)
+        activityRobot.await("9 of 9", substring = true)
     }
 
     /**
@@ -642,13 +568,13 @@ class LocationManagementFlowTest {
     fun a_digit_moves_the_highlight_to_the_activated_row() {
         runBlocking { locations.addSample("Melbourne") }
         openLocations()
-        assertRowSelected("1 Wollongong, New South Wales")
+        flow.assertRowSelected(wollongongRowPrefix)
 
-        press(KeyEvent.KEYCODE_2)
+        activityRobot.press(KeyEvent.KEYCODE_2)
 
-        await(canberraActive)
-        assertEquals(canberraId, activeId())
-        assertRowSelected("2 Canberra, Australian Capital Territory")
+        activityRobot.await(canberraActive)
+        assertEquals(canberraId, flow.activeId())
+        flow.assertRowSelected(canberraRow)
     }
 
     /**
@@ -662,30 +588,22 @@ class LocationManagementFlowTest {
         runBlocking { locations.addSample("Melbourne") }
         openLocations()
 
-        press(KeyEvent.KEYCODE_2)
-        await(canberraActive)
-        press(KeyEvent.KEYCODE_STAR)
-        await(moreScreenFirstRow)
+        activityRobot.press(KeyEvent.KEYCODE_2)
+        activityRobot.await(canberraActive)
+        flow.openMore()
 
-        composeRule.onNodeWithText("Canberra, Australian Capital Territory", substring = true).assertIsDisplayed()
-        assertTrue("More must be for the highlighted row, not row 1", !matches("Wollongong", substring = true))
+        composeRule.onNodeWithText("Canberra, Australian Capital Territory", substring = true)
+            .assertIsDisplayed()
+        assertTrue(
+            "More must be for the highlighted row, not row 1",
+            !textExists("Wollongong", substring = true),
+        )
 
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(canberraId, activeId())
+        activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(canberraId, flow.activeId())
     }
 
     // ---------------------------------------------------------------- helpers
-
-    /**
-     * Asserts *which* row the list has selected, through the `Selected` semantics
-     * `FocusableRow` publishes for `index == selectedIndex && hasFocus`.
-     */
-    private fun assertRowSelected(text: String) {
-        composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText(text, substring = true)),
-            useUnmergedTree = true,
-        ).assertIsSelected()
-    }
 
     /** Deletes every saved place through the repository the app reads. */
     private fun removeAllLocations() {

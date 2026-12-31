@@ -204,14 +204,14 @@ class RefreshWorkerFlowTest {
         assertTrue("the screen must keep the last good reading", matches("9.7°"))
     }
 
-    /** A malformed body fails the same way — the decode throws, the worker retries. */
+    /** A malformed body is permanent: retrying cannot repair its schema. */
     @Test
-    fun a_malformed_payload_is_a_retry_not_a_crash() {
+    fun a_malformed_payload_fails_permanently_without_a_crash() {
         server.enqueue("""{"generationtime_ms":0.1}""")
 
         val result = runWorker()
 
-        assertEquals(ListenableWorker.Result.retry(), result)
+        assertEquals(ListenableWorker.Result.failure(), result)
         assertEquals(9.7, storedTemperature()!!, 0.001)
     }
 
