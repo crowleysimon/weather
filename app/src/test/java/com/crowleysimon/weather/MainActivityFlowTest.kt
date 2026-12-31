@@ -2,6 +2,8 @@ package com.crowleysimon.weather
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -99,7 +101,7 @@ class MainActivityFlowTest {
     fun home_renders_seeded_forecast_from_the_real_graph() {
         activityRobot.await("9.7°")
         composeRule.onNodeWithText("Wollongong, New South Wales").assertIsDisplayed()
-        composeRule.onNodeWithText("9.7°").assertIsDisplayed()
+        composeRule.onAllNodesWithText("9.7°").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Overcast").assertIsDisplayed()
         composeRule.onNodeWithText("1 Today").assertIsDisplayed()
     }

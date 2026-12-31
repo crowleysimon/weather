@@ -39,6 +39,7 @@ import com.crowleysimon.weather.testing.FakeRefresher
 import com.crowleysimon.weather.testing.ScreenHost
 import com.crowleysimon.weather.testing.assertHintBarPinned
 import com.crowleysimon.weather.work.ForecastRefresher
+import com.crowleysimon.weather.work.RefreshResult
 import com.crowleysimon.weather.work.RefreshState
 import com.crowleysimon.weather.testing.testSettingsStore
 import com.crowleysimon.weather.ui.components.WEATHER_ICON_TAG
@@ -223,14 +224,14 @@ class HomeScreenTest {
         setContent(
             navigator = Navigator(),
             customRefresher = object : ForecastRefresher {
-                override suspend fun refreshAll(): Boolean {
+                override suspend fun refreshAll(): RefreshResult {
                     release.await()
-                    return true
+                    return RefreshResult.SUCCESS
                 }
 
-                override suspend fun refreshOne(locationId: String): Boolean {
+                override suspend fun refreshOne(locationId: String): RefreshResult {
                     release.await()
-                    return true
+                    return RefreshResult.SUCCESS
                 }
             },
         )

@@ -383,16 +383,20 @@ class SettingsFlowTest {
             scheduler.scheduledHours.last(),
         )
         activityRobot.back()
+        activityRobot.await("2 Settings")
+        activityRobot.back()
         activityRobot.await(homeFirstRow)
     }
 
     // --------------------------------------------------------------- navigation
 
-    /** Settings opens from Home's numbered list and Back returns there. */
+    /** Settings opens from HomeMore and Back returns through HomeMore to Home. */
     @Test
     fun back_from_settings_returns_home() {
         settingsScreen.openSettings()
 
+        activityRobot.back()
+        activityRobot.await("2 Settings")
         activityRobot.back()
 
         activityRobot.await(homeFirstRow)

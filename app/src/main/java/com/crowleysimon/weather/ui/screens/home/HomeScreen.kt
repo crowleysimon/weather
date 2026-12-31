@@ -336,7 +336,7 @@ private fun CurrentBlock(
                             color = colors.textPrimary,
                             maxLines = 1,
                         )
-                        if (hour.precipProbabilityPct > 0) {
+                        if ((hour.precipProbabilityPct ?: 0) > 0) {
                             Text(
                                 text = "${hour.precipProbabilityPct}%",
                                 style = MaterialTheme.typography.labelSmall,
