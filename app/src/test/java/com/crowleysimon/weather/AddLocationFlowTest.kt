@@ -166,6 +166,8 @@ class AddLocationFlowTest {
         await("No saved location")
 
         activityRobot.press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1)
         await("No saved locations")
     }
 

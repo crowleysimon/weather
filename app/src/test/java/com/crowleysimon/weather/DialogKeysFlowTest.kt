@@ -129,6 +129,8 @@ class DialogKeysFlowTest {
     /** The delete confirmation, opened with keys from the More screen. */
     private fun openDeleteDialog() {
         press(KeyEvent.KEYCODE_STAR)
+        await("1 Locations")
+        press(KeyEvent.KEYCODE_1)
         await("1 Wollongong", substring = true)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_STAR)

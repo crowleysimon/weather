@@ -328,6 +328,8 @@ class ReadOnlyScreensFlowTest {
         activityRobot.back()
         activityRobot.await("Refresh interval:", substring = true)
         activityRobot.back()
+        activityRobot.await("2 Settings")
+        activityRobot.back()
         activityRobot.await(homeFirstRow)
     }
 
@@ -465,6 +467,8 @@ class ReadOnlyScreensFlowTest {
         activityRobot.await("MIT License")
         activityRobot.press(KeyEvent.KEYCODE_BACK)
         activityRobot.await("Refresh interval:", substring = true)
+        activityRobot.press(KeyEvent.KEYCODE_BACK)
+        activityRobot.await("2 Settings")
         activityRobot.press(KeyEvent.KEYCODE_BACK)
         activityRobot.await(homeFirstRow)
     }

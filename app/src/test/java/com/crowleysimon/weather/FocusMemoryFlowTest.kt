@@ -151,21 +151,21 @@ class FocusMemoryFlowTest {
     // ---------------------------------------------------------------- finite
 
     /**
-     * Home is left with Settings highlighted, Settings is opened with OK, and Back
+     * Home is left with Radar highlighted, Radar is opened with OK, and Back
      * returns Home to that same row rather than the first one.
      */
     @Test
     fun home_restores_the_row_it_was_left_on() {
-        down(4)
-        home.assertRowSelected("5 Settings")
+        down(2)
+        home.assertRowSelected("3 Radar")
 
         activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        activityRobot.await(settingsFirstRow, substring = true)
+        activityRobot.await("No radar frames")
 
         activityRobot.back()
         activityRobot.await(homeFirstRow)
 
-        home.assertRowSelected("5 Settings")
+        home.assertRowSelected("3 Radar")
     }
 
     /**
@@ -211,6 +211,8 @@ class FocusMemoryFlowTest {
         settingsScreen.assertRowSelected("4 Clear tile cache")
 
         activityRobot.back()
+        activityRobot.await("2 Settings")
+        activityRobot.back()
         activityRobot.await(homeFirstRow)
         settingsScreen.openSettings()
 
@@ -231,6 +233,8 @@ class FocusMemoryFlowTest {
         down(1)
         locationsScreen.assertRowSelected("2 Canberra, Australian Capital Territory", substring = false)
 
+        activityRobot.back()
+        activityRobot.await("2 Settings")
         activityRobot.back()
         activityRobot.await(homeFirstRow)
         locationsScreen.openLocations("1 Wollongong", substring = true)

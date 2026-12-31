@@ -1,16 +1,20 @@
 package com.crowleysimon.weather.ui.screens.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,22 +28,26 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crowleysimon.family.ui.components.DpadList
+import com.crowleysimon.family.ui.components.FocusableRow
+import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.input.numberedSemantics
+import com.crowleysimon.family.ui.input.shortcutNumberFor
+import com.crowleysimon.family.ui.theme.FamilyTheme
 import com.crowleysimon.weather.R
 import com.crowleysimon.weather.data.CurrentEntity
 import com.crowleysimon.weather.data.HourlyEntity
 import com.crowleysimon.weather.data.WmoCodes
 import com.crowleysimon.weather.data.placeLabel
-import com.crowleysimon.family.ui.components.DpadList
-import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
-import com.crowleysimon.family.ui.components.ScreenHeader
-import com.crowleysimon.family.ui.input.numberedSemantics
-import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.weather.ui.components.WeatherIcon
 import com.crowleysimon.weather.ui.format.Formatters
 import com.crowleysimon.weather.ui.nav.AppController
@@ -58,11 +66,13 @@ fun HomeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val location = state.location
     val current = state.current
+    val colors = FamilyTheme.colors
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = location?.placeLabel ?: stringResource(R.string.app_name),
             subtitle = statusText(state),
+            loading = state.loading,
         )
 
         val screens = buildList {
@@ -74,43 +84,22 @@ fun HomeScreen(
                     add(Screen.Week to R.string.action_week)
                 }
                 add(Screen.Radar to R.string.action_radar)
-                add(Screen.Locations to R.string.action_locations)
-                add(Screen.Settings to R.string.action_settings)
             }
         }
         val labels = screens.map { stringResource(it.second) }
         var selected by rememberSaveable { mutableIntStateOf(0) }
-        // The menu grows and shrinks with the saved place, so a remembered row can
-        // fall past the end. Clamp it here: DpadList only clamps the row it scrolls
-        // to, not the index it is handed, and an out-of-range index highlights and
-        // confirms nothing until a direction key moves it.
         LaunchedEffect(screens.size) {
             selected = selected.coerceIn(0, screens.lastIndex.coerceAtLeast(0))
         }
         val listState = rememberLazyListState()
         var headerHeight by remember { mutableIntStateOf(0) }
-        // DpadList scrolls the selected row to the top of the list whenever it
-        // enters composition, so a restored Radar row used to drag the whole
-        // conditions block off the top even when every row already fit. Wait
-        // for that scroll, then trim it back to the smallest offset that still
-        // shows the row in full: Home rests at offset 0 while the block fits.
-        //
-        // The block is list content, so when its height changes it pushes an
-        // already-settled row down without changing the menu size or selection.
-        // Re-run on headerHeight and scroll forward as well as back, otherwise
-        // the last row stays partly under the pinned hint bar until a key moves
-        // focus. Row 0's target is the header itself, which must not be scrolled
-        // past, so forward correction applies only to a selected row.
         LaunchedEffect(screens.size, headerHeight) {
             if (screens.isEmpty()) return@LaunchedEffect
-            // Let DpadList's own scroll, composed below, start first.
             withFrameNanos { }
             snapshotFlow { listState.isScrollInProgress }.first { !it }
             val target = if (selected > 0) selected + 1 else 0
             var row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
             if (row == null) {
-                // A large header growth can push the row out of the composed
-                // window; bring it back before measuring its overscroll.
                 listState.scrollToItem(target)
                 withFrameNanos { }
                 row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
@@ -130,10 +119,6 @@ fun HomeScreen(
             modifier = Modifier.weight(1f),
             listState = listState,
             numberedItems = screens.size,
-            // The conditions block is list content, not fixed content above the
-            // list: at the 270 × 360 target it was tall enough to squeeze the
-            // weighted list and the hint bar to zero. Scrolling with the rows
-            // keeps the bar pinned and its Refresh hint on screen and tappable.
             header = {
                 Column(modifier = Modifier.onSizeChanged { headerHeight = it.height }) {
                     when {
@@ -141,8 +126,8 @@ fun HomeScreen(
                             Text(
                                 text = stringResource(R.string.home_loading),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
                             )
                         }
 
@@ -150,8 +135,8 @@ fun HomeScreen(
                             Text(
                                 text = stringResource(R.string.home_no_location),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
                             )
                         }
 
@@ -159,7 +144,7 @@ fun HomeScreen(
                             current = current,
                             nextRainHour = state.nextRainHour,
                             rainTodayPct = state.rainTodayPct,
-                            rainNext3DaysPct = state.rainNext3DaysPct,
+                            hourlyStrip = state.hourlyStrip,
                             zoneId = ZoneId.of(location.timezone),
                         )
 
@@ -167,8 +152,8 @@ fun HomeScreen(
                             Text(
                                 text = stringResource(R.string.home_no_data),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
                             )
                         }
                     }
@@ -182,53 +167,46 @@ fun HomeScreen(
                 onClick = { navigator.push(item.first) },
                 shortcutNumber = shortcutNumberFor(index),
                 hideShortcutSemantics = true,
+                showChevron = true,
             ) {
                 Text(
                     text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textPrimary,
                     modifier = Modifier.numberedSemantics(index, label),
                 )
-                // "Press OK to add one" is only true while Add location is the
-                // highlighted row: OK opens whatever row is selected.
                 if (item.first == Screen.AddLocation && selected == index) {
                     Text(
                         text = stringResource(R.string.home_add_prompt),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (focused) colors.textSecondaryFocused else colors.textSecondary,
                     )
                 }
             }
         }
-        HintBar(
-            hints = buildList {
-                // `#` only cycles when there is somewhere to cycle to, and Call
-                // refreshes only a saved place; with no places both are inert.
-                if (state.locationCount >= 2) {
-                    add(
-                        Hint(
-                            stringResource(R.string.key_pound),
-                            stringResource(R.string.hint_location),
-                            onClick = { controller.cycleLocation() },
-                        ),
-                    )
-                }
-                if (state.locationCount > 0) {
-                    add(
-                        Hint(
-                            stringResource(R.string.key_call),
-                            stringResource(R.string.hint_refresh),
-                            onClick = viewModel::refresh,
-                        ),
-                    )
-                }
-                // Every displayed hint stays tappable (family §1): the tap is the
-                // touch path to the very action the key performs.
-                add(
-                    Hint(
-                        stringResource(R.string.key_star),
-                        stringResource(R.string.hint_locations),
-                        onClick = { navigator.push(Screen.Locations) },
-                    ),
+        SoftkeyBar(
+            left = if (state.locationCount > 0) {
+                Softkey(
+                    key = stringResource(R.string.key_call),
+                    label = stringResource(R.string.hint_refresh),
+                    onClick = viewModel::refresh,
                 )
+            } else {
+                null
+            },
+            center = Softkey(
+                key = stringResource(R.string.key_star),
+                label = stringResource(R.string.hint_more),
+                onClick = { navigator.push(Screen.HomeMore) },
+            ),
+            right = if (state.locationCount >= 2) {
+                Softkey(
+                    key = stringResource(R.string.key_pound),
+                    label = stringResource(R.string.hint_location),
+                    onClick = { controller.cycleLocation() },
+                )
+            } else {
+                null
             },
         )
     }
@@ -249,74 +227,151 @@ private fun CurrentBlock(
     current: CurrentEntity,
     nextRainHour: HourlyEntity?,
     rainTodayPct: Int?,
-    rainNext3DaysPct: Int?,
+    hourlyStrip: List<HourlyEntity>,
     zoneId: ZoneId,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    val colors = FamilyTheme.colors
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .background(colors.surfaceSubtle, RoundedCornerShape(10.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp)
+            .testTag("weather-hero"),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = Formatters.temperature(current.temperatureC),
+                style = MaterialTheme.typography.displayMedium,
+                color = colors.textPrimary,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = Formatters.temperature(current.temperatureC),
-                    style = MaterialTheme.typography.displayMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = stringResource(WmoCodes.labelRes(current.weatherCode)),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                WeatherIcon(code = current.weatherCode, isDay = current.isDay, size = 52.dp)
+                nextRainHour?.let { hour ->
+                    Text(
+                        text = stringResource(
+                            R.string.home_next_rain,
+                            Formatters.hourLabel(hour.startEpochMs, zoneId),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Text(
-                text = stringResource(WmoCodes.labelRes(current.weatherCode)),
-                style = MaterialTheme.typography.titleMedium,
+            WeatherIcon(code = current.weatherCode, isDay = current.isDay, size = 44.dp)
+        }
+
+        Spacer(modifier = Modifier.height(7.dp))
+        HorizontalDivider(thickness = 1.dp, color = colors.divider)
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Structured 4-column metric bar: Feels, Wind, Humid, Rain.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("weather-metrics-bar"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            MetricCell(
+                label = stringResource(R.string.metric_feels),
+                value = Formatters.temperature(current.apparentC),
+                modifier = Modifier.weight(1f),
             )
-            Text(
-                text = stringResource(R.string.home_feels_like, Formatters.temperature(current.apparentC)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            MetricCell(
+                label = stringResource(R.string.metric_wind),
+                value = Formatters.windSpeed(current.windKph),
+                modifier = Modifier.weight(1f),
             )
-            Text(
-                text = stringResource(R.string.home_humidity, current.humidityPct),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            MetricCell(
+                label = stringResource(R.string.metric_humid),
+                value = "${current.humidityPct}%",
+                modifier = Modifier.weight(1f),
             )
-            val compass = stringResource(Formatters.compassRes(current.windDirectionDeg))
-            Text(
-                text = stringResource(
-                    R.string.home_wind,
-                    Formatters.windSpeed(current.windKph),
-                    compass,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            MetricCell(
+                label = stringResource(R.string.metric_rain),
+                value = rainTodayPct?.let { "$it%" } ?: stringResource(R.string.format_value_missing),
+                modifier = Modifier.weight(1f),
             )
-            nextRainHour?.let { hour ->
-                Text(
-                    text = stringResource(
-                        R.string.home_next_rain,
-                        Formatters.hourLabel(hour.startEpochMs, zoneId),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            rainTodayPct?.let { chance ->
-                Text(
-                    text = stringResource(R.string.home_rain_today, chance),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            rainNext3DaysPct?.let { chance ->
-                Text(
-                    text = stringResource(R.string.home_rain_next_3_days, chance),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        }
+
+        if (hourlyStrip.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(7.dp))
+            HorizontalDivider(thickness = 1.dp, color = colors.divider)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("weather-hourly-strip"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                hourlyStrip.take(4).forEach { hour ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = Formatters.hourLabel(hour.startEpochMs, zoneId),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                        )
+                        WeatherIcon(code = hour.weatherCode, isDay = hour.isDay, size = 18.dp)
+                        Text(
+                            text = Formatters.temperature(hour.temperatureC),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                        )
+                        if ((hour.precipProbabilityPct ?: 0) > 0) {
+                            Text(
+                                text = "${hour.precipProbabilityPct}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun MetricCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = FamilyTheme.colors
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

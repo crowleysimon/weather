@@ -140,6 +140,8 @@ class HintBarFlowTest {
     @Test
     fun the_more_hint_opens_the_same_screen_the_star_key_does() {
         activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1, settle = false)
         activityRobot.await("1 Wollongong", substring = true)
 
         locationsScreen.openMore()
@@ -164,11 +166,15 @@ class HintBarFlowTest {
     @Test
     fun the_key_still_works_after_a_hint_was_tapped() {
         activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1, settle = false)
         activityRobot.await("1 Wollongong", substring = true)
         locationsScreen.tapMoreHint()
         activityRobot.await("1 Set as active")
         activityRobot.back()
         activityRobot.await("1 Wollongong", substring = true)
+        activityRobot.back()
+        activityRobot.await("1 Locations")
         activityRobot.back()
         activityRobot.await("1 Today")
 
@@ -176,7 +182,7 @@ class HintBarFlowTest {
 
         assertTrue(
             "the * key must survive a tap-driven round trip",
-            textExists("1 Wollongong", substring = true),
+            textExists("1 Locations", substring = true),
         )
     }
 
@@ -223,6 +229,8 @@ class HintBarFlowTest {
     fun tapping_a_location_row_activates_it_like_ok_does() {
         val canberraId = runBlocking { locations.addCanberra() }
         activityRobot.press(KeyEvent.KEYCODE_STAR, settle = false)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1, settle = false)
         activityRobot.await("2 Canberra, Australian Capital Territory")
 
         composeRule.onNodeWithText("2 Canberra, Australian Capital Territory").performClick()

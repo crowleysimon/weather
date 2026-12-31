@@ -19,9 +19,11 @@ class LocationsRobot(
 ) {
     private val rule get() = activity.composeRule
 
-    /** Opens Locations via `*` and waits for [awaitText] (or the screen header if omitted). */
+    /** Opens Locations via `*` (HomeMore) -> digit `1` and waits for [awaitText]. */
     fun openLocations(awaitText: String? = null, substring: Boolean = false) {
         activity.press(KeyEvent.KEYCODE_STAR)
+        activity.await("1 Locations")
+        activity.press(KeyEvent.KEYCODE_1)
         if (awaitText != null) {
             activity.await(awaitText, substring = substring)
         } else {

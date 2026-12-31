@@ -2,6 +2,7 @@ package com.crowleysimon.weather.ui.nav
 
 sealed interface Screen {
     data object Home : Screen
+    data object HomeMore : Screen
     data object Today : Screen
     data object Week : Screen
     data object Radar : Screen
@@ -20,6 +21,7 @@ sealed interface Screen {
  */
 fun Screen.saveKey(): String = when (this) {
     Screen.Home -> "home"
+    Screen.HomeMore -> "home-more"
     Screen.Today -> "today"
     Screen.Week -> "week"
     Screen.Radar -> "radar"

@@ -36,6 +36,7 @@
     <string name="common_off">Off</string>
 
     <!-- Titles -->
+    <string name="title_more">More</string>
     <string name="title_settings">Settings</string>
     <string name="title_today">Today</string>
     <string name="title_week">Week</string>
@@ -111,6 +112,10 @@
     <string name="home_next_rain">Rain possible %1$s</string>
     <string name="home_rain_today">Rain today %d%%</string>
     <string name="home_rain_next_3_days">Rain next 3 days %d%%</string>
+    <string name="metric_feels">Feels</string>
+    <string name="metric_wind">Wind</string>
+    <string name="metric_humid">Humid</string>
+    <string name="metric_rain">Rain</string>
 
     <!-- Locations -->
     <string name="locations_active">Active</string>

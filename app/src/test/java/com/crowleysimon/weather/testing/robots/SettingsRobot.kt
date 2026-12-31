@@ -17,9 +17,11 @@ import com.crowleysimon.weather.testing.assertHintBarHidden
 class SettingsRobot(private val activity: WeatherActivityRobot) {
     private val rule get() = activity.composeRule
 
-    /** Opens Settings from Home via digit `5`. */
+    /** Opens Settings from Home via `*` (HomeMore) -> digit `2`. */
     fun openSettings() {
-        activity.press(KeyEvent.KEYCODE_5)
+        activity.press(KeyEvent.KEYCODE_STAR)
+        activity.await("2 Settings")
+        activity.press(KeyEvent.KEYCODE_2)
         activity.await("Refresh interval:", substring = true)
     }
 

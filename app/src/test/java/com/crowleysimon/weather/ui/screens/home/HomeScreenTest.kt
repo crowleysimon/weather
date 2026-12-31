@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -37,6 +38,8 @@ import com.crowleysimon.weather.network.OpenMeteoForecast
 import com.crowleysimon.weather.testing.FakeRefresher
 import com.crowleysimon.weather.testing.ScreenHost
 import com.crowleysimon.weather.testing.assertHintBarPinned
+import com.crowleysimon.weather.work.ForecastRefresher
+import com.crowleysimon.weather.work.RefreshResult
 import com.crowleysimon.weather.work.RefreshState
 import com.crowleysimon.weather.testing.testSettingsStore
 import com.crowleysimon.weather.ui.components.WEATHER_ICON_TAG
@@ -102,11 +105,18 @@ class HomeScreenTest {
     private fun setContent(
         navigator: Navigator,
         cycleActiveLocation: () -> Boolean = { true },
+        customRefresher: ForecastRefresher? = null,
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = testSettingsStore(context, storeScope)
         refresher = FakeRefresher()
-        viewModel = HomeViewModel(locations, forecasts, settings, RefreshState(refresher), clock)
+        viewModel = HomeViewModel(
+            locations,
+            forecasts,
+            settings,
+            RefreshState(customRefresher ?: refresher),
+            clock,
+        )
         val controller = AppController(navigator, cycleActiveLocation)
         composeRule.setContent {
             WeatherTheme {
@@ -121,7 +131,7 @@ class HomeScreenTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(text, substring = true).assertExists()
+        composeRule.onAllNodes(hasText(text, substring = true)).onFirst().assertExists()
     }
 
     private suspend fun seedWithForecast(
@@ -184,16 +194,55 @@ class HomeScreenTest {
 
             assertEventually("9.7°")
             assertEventually("Overcast")
-            assertEventually("Feels like 6.0°")
-            assertEventually("Humidity 81%")
-            assertEventually("Wind 19 km/h · ESE")
+            composeRule.onNodeWithTag("weather-metrics-bar").assertIsDisplayed()
+            assertEventually("Feels")
+            assertEventually("6.0°")
+            assertEventually("Humid")
+            assertEventually("81%")
+            assertEventually("Wind")
+            assertEventually("19 km/h")
+            assertEventually("Rain")
+            assertEventually("29%")
             assertEventually("Rain possible 8 pm")
+            composeRule.onNodeWithTag("weather-hourly-strip").assertIsDisplayed()
             assertEventually("1 Today")
-            assertEventually("5 Settings")
+            assertEventually("2 Week")
+            assertEventually("3 Radar")
+            composeRule.onAllNodes(hasText("4 Locations")).assertCountEquals(0)
+            composeRule.onAllNodes(hasText("5 Settings")).assertCountEquals(0)
             composeRule.onNodeWithText("Call").assertExists()
             composeRule.onNodeWithText("Refresh").assertExists()
+            composeRule.onNodeWithText("More").assertExists()
             composeRule.assertHintBarPinned(label = "Refresh")
         }
+    }
+
+    @Test
+    fun header_renders_loading_bar_while_refreshing() {
+        val release = CompletableDeferred<Unit>()
+        runBlocking { seedWithForecast() }
+        setContent(
+            navigator = Navigator(),
+            customRefresher = object : ForecastRefresher {
+                override suspend fun refreshAll(): RefreshResult {
+                    release.await()
+                    return RefreshResult.SUCCESS
+                }
+
+                override suspend fun refreshOne(locationId: String): RefreshResult {
+                    release.await()
+                    return RefreshResult.SUCCESS
+                }
+            },
+        )
+        assertEventually("Refresh")
+        viewModel.refresh()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("screen-header-loading").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("screen-header-loading").assertExists()
+        release.complete(Unit)
     }
 
     @Test
@@ -228,7 +277,8 @@ class HomeScreenTest {
             setContent(Navigator())
 
             assertEventually("9.7°")
-            composeRule.onAllNodesWithTag(WEATHER_ICON_TAG).assertCountEquals(1)
+            // 1 hero icon + 1 hourly strip icon (seed has 1 hourly entry).
+            composeRule.onAllNodesWithTag(WEATHER_ICON_TAG).assertCountEquals(2)
         }
     }
 
@@ -238,8 +288,8 @@ class HomeScreenTest {
             seedWithForecast()
             setContent(Navigator())
 
-            assertEventually("Rain today 29%")
-            assertEventually("Rain next 3 days 90%")
+            assertEventually("Rain")
+            assertEventually("29%")
         }
     }
 
@@ -250,8 +300,8 @@ class HomeScreenTest {
             setContent(Navigator())
 
             assertEventually("9.7°")
-            composeRule.onAllNodes(hasText("Rain today", substring = true)).assertCountEquals(0)
-            composeRule.onAllNodes(hasText("Rain next 3 days", substring = true)).assertCountEquals(0)
+            composeRule.onNodeWithTag("weather-metrics-bar").assertIsDisplayed()
+            assertEventually("–")
         }
     }
 
@@ -340,7 +390,7 @@ class HomeScreenTest {
 
         awaitHintCount("hint-*", 1)
         composeRule.onNodeWithTag("hint-*").performClick()
-        assertEquals(Screen.Locations, navigator.current)
+        assertEquals(Screen.HomeMore, navigator.current)
         navigator.pop()
 
         awaitHintCount("hint-#", 1)
@@ -349,19 +399,17 @@ class HomeScreenTest {
     }
 
     @Test
-    fun focusing_settings_hides_the_add_location_prompt() {
+    fun focusing_radar_hides_the_add_location_prompt() {
         runBlocking {
             setContent(Navigator())
         }
         assertEventually("Press OK to add one")
 
-        repeat(3) {
-            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        }
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
 
         composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText("4 Settings")),
+            isSelected() and hasAnyDescendant(hasText("2 Radar")),
             useUnmergedTree = true,
         ).assertIsSelected()
         composeRule.onAllNodes(hasText("Press OK to add one")).assertCountEquals(0)
@@ -373,32 +421,32 @@ class HomeScreenTest {
             seedWithForecast()
             val navigator = Navigator()
             setContent(navigator)
-            assertEventually("5 Settings")
+            assertEventually("3 Radar")
 
-            repeat(4) {
+            repeat(2) {
                 composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
             }
             composeRule.waitForIdle()
             composeRule.onNode(
-                isSelected() and hasAnyDescendant(hasText("5 Settings")),
+                isSelected() and hasAnyDescendant(hasText("3 Radar")),
                 useUnmergedTree = true,
             ).assertIsSelected()
 
             // Removing the last place swaps Today/Week for the Add row, so the
-            // five-row menu becomes four and the remembered index 4 is past the
+            // three-row menu becomes two and the remembered index 2 is past the
             // end. Without a clamp no row is selected and OK does nothing.
             locations.delete(locations.observeAll().first().single().id)
             assertEventually("1 Add location")
             composeRule.waitForIdle()
 
             composeRule.onNode(
-                isSelected() and hasAnyDescendant(hasText("4 Settings")),
+                isSelected() and hasAnyDescendant(hasText("2 Radar")),
                 useUnmergedTree = true,
             ).assertIsSelected()
 
             composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-            composeRule.waitUntil(timeoutMillis = 2_000) { navigator.current == Screen.Settings }
-            assertEquals(Screen.Settings, navigator.current)
+            composeRule.waitUntil(timeoutMillis = 2_000) { navigator.current == Screen.Radar }
+            assertEquals(Screen.Radar, navigator.current)
         }
     }
 
@@ -406,30 +454,30 @@ class HomeScreenTest {
      * A taller conditions block is list content: adding the next-rain line pushes
      * every row down without changing the menu, so neither DpadList's selected
      * index/items-size effect nor Home's screens-size trim used to re-reveal the
-     * selected row. Settings is the last row, so it is the row that fell under the
+     * selected row. Radar is the last row, so it is the row that fell under the
      * pinned hint bar. The larger font makes the block overflow at the 320 × 620
      * proof viewport; the geometry under test is still the header growth, not type.
      */
     @Test
     @Config(qualifiers = "w320dp-h620dp", fontScale = 1.5f)
-    fun growing_the_conditions_block_keeps_the_selected_settings_row_visible() {
+    fun growing_the_conditions_block_keeps_the_selected_radar_row_visible() {
         runBlocking { seedWithForecast(hourlyRainProbability = 10) }
         setContent(Navigator())
         assertEventually("9.7°")
-        assertEventually("Rain today 29%")
+        assertEventually("29%")
         composeRule.onAllNodes(hasText("Rain possible", substring = true)).assertCountEquals(0)
 
-        repeat(4) {
+        repeat(2) {
             composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         }
         composeRule.waitForIdle()
         composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            isSelected() and hasAnyDescendant(hasText("3 Radar")),
             useUnmergedTree = true,
         ).assertIsSelected().assertIsDisplayed()
 
         // The active location refreshes and the block gains its next-rain line
-        // while Settings stays selected.
+        // while Radar stays selected.
         runBlocking {
             seedWithForecast(
                 hourlyRainProbability = 35,
@@ -438,28 +486,28 @@ class HomeScreenTest {
         }
         assertEventually("Rain possible 8 pm")
 
-        composeRule.waitUntil(timeoutMillis = 5_000) { settingsRowFitsInsideTheList() }
+        composeRule.waitUntil(timeoutMillis = 5_000) { radarRowFitsInsideTheList() }
         assertTrue(
-            "the selected Settings row must stay fully above the pinned hint bar",
-            settingsRowFitsInsideTheList(),
+            "the selected Radar row must stay fully above the pinned hint bar",
+            radarRowFitsInsideTheList(),
         )
         composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            isSelected() and hasAnyDescendant(hasText("3 Radar")),
             useUnmergedTree = true,
         ).assertIsSelected().assertIsDisplayed()
     }
 
     /**
-     * The selected Settings row's bounds against the list viewport, not the root:
+     * The selected Radar row's bounds against the list viewport, not the root:
      * the hint bar is outside the list, so a row under the bar is still inside the
      * root and would pass a root-bounds check.
      */
-    private fun settingsRowFitsInsideTheList(): Boolean = runCatching {
+    private fun radarRowFitsInsideTheList(): Boolean = runCatching {
         // Unclipped, because a row clipped by the lazy list reports the clipped
         // edge as its bottom and would pass against the viewport bounds.
         val viewport = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
         val row = composeRule.onNode(
-            isSelected() and hasAnyDescendant(hasText("5 Settings")),
+            isSelected() and hasAnyDescendant(hasText("3 Radar")),
             useUnmergedTree = true,
         ).getUnclippedBoundsInRoot()
         row.top >= viewport.top && row.bottom <= viewport.bottom + 1.dp
@@ -480,8 +528,6 @@ class HomeScreenTest {
             val actionableRows = listOf(
                 "1 Add location" to Screen.AddLocation,
                 "2 Radar" to Screen.Radar,
-                "3 Locations" to Screen.Locations,
-                "4 Settings" to Screen.Settings,
             )
             actionableRows.forEach { (label, screen) ->
                 composeRule.onNodeWithText(label).assertIsDisplayed().performClick()

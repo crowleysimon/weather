@@ -33,6 +33,8 @@ class AddLocationRobot(private val activity: WeatherActivityRobot) {
     fun openFromLocations(firstRow: String, savedRows: Int) {
         activity.await("1 Today", timeoutMillis = 15_000)
         activity.press(KeyEvent.KEYCODE_STAR)
+        activity.await("1 Locations", timeoutMillis = 15_000)
+        activity.press(KeyEvent.KEYCODE_1)
         activity.await(firstRow, timeoutMillis = 15_000)
         repeat(savedRows) { activity.press(KeyEvent.KEYCODE_DPAD_DOWN) }
         activity.press(KeyEvent.KEYCODE_DPAD_CENTER)

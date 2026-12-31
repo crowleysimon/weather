@@ -149,6 +149,8 @@ class LocationManagementFlowTest {
         activityRobot.await(canberraActive)
         assertEquals(canberraId, flow.activeId())
         activityRobot.back()
+        activityRobot.await("1 Locations")
+        activityRobot.back()
         activityRobot.await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
         assertTrue("Home must leave the old location behind", !textExists("9.7°"))
@@ -161,6 +163,8 @@ class LocationManagementFlowTest {
         activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
         activityRobot.await(canberraActive)
 
+        activityRobot.back()
+        activityRobot.await("1 Locations")
         activityRobot.back()
         activityRobot.await(homeFirstRow)
         openLocations()
@@ -234,6 +238,8 @@ class LocationManagementFlowTest {
 
         activityRobot.back()
         activityRobot.await(wollongongActive)
+        activityRobot.back()
+        activityRobot.await("1 Locations")
         activityRobot.back()
         activityRobot.await(homeFirstRow)
     }
@@ -392,6 +398,8 @@ class LocationManagementFlowTest {
         flow.awaitActiveId(null)
         assertNull("the stale selection must be cleared", flow.activeId())
         activityRobot.back()
+        activityRobot.await("1 Locations")
+        activityRobot.back()
         activityRobot.await("21.3°")
         composeRule.onNodeWithText("Canberra, Australian Capital Territory").assertIsDisplayed()
     }
@@ -411,6 +419,8 @@ class LocationManagementFlowTest {
         composeRule.onNodeWithText("Delete").performClick()
 
         activityRobot.await("No saved locations")
+        activityRobot.back()
+        activityRobot.await("1 Locations")
         activityRobot.back()
         activityRobot.await("No saved location")
         composeRule.onNodeWithText("Press OK to add one").assertIsDisplayed()

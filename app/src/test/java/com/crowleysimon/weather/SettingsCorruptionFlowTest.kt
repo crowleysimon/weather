@@ -104,7 +104,10 @@ class SettingsCorruptionFlowTest {
         // itself is pinned; now prove the defaults came through the running activity.
 
         // Defaults load through the running activity's real store.
-        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_5)
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
+        composeRule.waitForIdle()
+        await("2 Settings")
+        composeRule.activity.dispatchKey(KeyEvent.KEYCODE_2)
         composeRule.waitForIdle()
         await("1 Refresh interval: 1 hour")
         composeRule.onNodeWithText("1 Refresh interval: 1 hour").assertIsDisplayed()

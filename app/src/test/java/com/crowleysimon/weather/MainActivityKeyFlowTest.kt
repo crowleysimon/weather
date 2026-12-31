@@ -256,15 +256,15 @@ class MainActivityKeyFlowTest {
         activityRobot.await(weekToday)
     }
 
-    /** A real hold: four direction events walk Home's list onto row 5, Settings. */
+    /** A real hold: two direction events walk Home's list onto row 3, Radar. */
     @Test
     fun a_held_direction_key_keeps_moving_focus() {
         home.awaitReady()
 
-        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN)
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 2)
         activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        activityRobot.await(settingsFirstRow)
+        activityRobot.await("No radar frames")
     }
 
     /**
@@ -277,17 +277,17 @@ class MainActivityKeyFlowTest {
     fun down_from_the_last_row_wraps_and_the_hint_bar_never_takes_focus() {
         home.awaitReady()
 
-        // Home has five rows with a saved location; four Downs reach Settings.
-        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 4)
-        home.assertRowSelected("5 Settings", substring = true)
+        // Home has three rows with a saved location; two Downs reach Radar.
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 2)
+        home.assertRowSelected("3 Radar", substring = true)
 
         activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
         home.assertRowSelected("1 Today", substring = true)
 
         activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
-        home.assertRowSelected("5 Settings", substring = true)
+        home.assertRowSelected("3 Radar", substring = true)
 
-        listOf("Location", "Refresh", "Locations").forEach { label ->
+        listOf("Location", "Refresh", "More").forEach { label ->
             composeRule.onAllNodes(hasText(label) and isFocused()).assertCountEquals(0)
         }
     }
@@ -346,13 +346,15 @@ class MainActivityKeyFlowTest {
         home.awaitReady()
 
         activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1)
 
         activityRobot.await("1 Wollongong, New South Wales · Active")
     }
 
     /**
      * `*` pushes a screen per event, so a four-event hold would stack four
-     * Locations screens. One Back is the probe: it lands on Home only if exactly one
+     * HomeMore screens. One Back is the probe: it lands on Home only if exactly one
      * was pushed. This is the stack-depth version of "acts once", and unlike the
      * counter above it proves the *navigation* did not multiply.
      */
@@ -361,7 +363,7 @@ class MainActivityKeyFlowTest {
         home.awaitReady()
 
         activityRobot.hold(KeyEvent.KEYCODE_STAR)
-        activityRobot.await("1 Wollongong, New South Wales · Active")
+        activityRobot.await("1 Locations")
 
         activityRobot.back()
         assertOnHome()
@@ -495,11 +497,11 @@ class MainActivityKeyFlowTest {
     fun repeated_direction_keys_walk_the_list_to_row_four() {
         home.awaitReady()
 
-        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 3)
+        holdDirection(KeyEvent.KEYCODE_DPAD_DOWN, presses = 2)
         activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        // Row 4 is Locations, reached only if all three moves landed.
-        activityRobot.await("1 Wollongong, New South Wales · Active")
+        // Row 3 is Radar, reached only if both moves landed.
+        activityRobot.await("No radar frames")
     }
 
     // ------------------------------------------------------- global consumption
@@ -535,7 +537,7 @@ class MainActivityKeyFlowTest {
         assertEquals("Call at the root must refresh", 1, settledRefreshCount())
 
         assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
-        activityRobot.await("1 Wollongong, New South Wales · Active")
+        activityRobot.await("1 Locations")
         activityRobot.press(KeyEvent.KEYCODE_BACK)
         home.awaitReady()
 
@@ -564,7 +566,7 @@ class MainActivityKeyFlowTest {
         home.assertRowSelected("1 Today", substring = true)
 
         activityRobot.press(KeyEvent.KEYCODE_DPAD_UP)
-        home.assertRowSelected("5 Settings", substring = true)
+        home.assertRowSelected("3 Radar", substring = true)
 
         activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
         home.assertRowSelected("1 Today", substring = true)
@@ -630,6 +632,8 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_locations() {
         home.awaitReady()
         activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1)
         activityRobot.await("1 Wollongong, New South Wales · Active")
 
         assertGlobalKeysConsumedOn("Locations")
@@ -639,6 +643,8 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_locations_more() {
         home.awaitReady()
         activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1)
         activityRobot.await("1 Wollongong, New South Wales · Active")
         activityRobot.press(KeyEvent.KEYCODE_STAR)
         activityRobot.await("1 Set as active")
@@ -655,6 +661,8 @@ class MainActivityKeyFlowTest {
     fun the_global_keys_are_consumed_on_add_location_with_the_field_focused() {
         home.awaitReady()
         activityRobot.press(KeyEvent.KEYCODE_STAR)
+        activityRobot.await("1 Locations")
+        activityRobot.press(KeyEvent.KEYCODE_1)
         activityRobot.await("1 Wollongong, New South Wales · Active")
         activityRobot.press(KeyEvent.KEYCODE_DPAD_DOWN)
         activityRobot.press(KeyEvent.KEYCODE_DPAD_CENTER)
